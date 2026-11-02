@@ -80,3 +80,20 @@ describe("a file opened with P2PMD", () => {
     assert.match(app, /await loadRecentRooms\(\);\s*await openPendingFile\(\);\s*\}\);/);
   });
 });
+
+// The loader was a "↻" glyph six lines tall, spinning on the dimmed page.
+describe("the loading spinner", () => {
+  it("is a thin ring, not a spinning arrow glyph", async () => {
+    const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+    assert.match(html, /<div id="loadingSpinner">\s*<div class="loader-ring" role="status" aria-label="Loading"><\/div>/);
+    assert.ok(!html.includes("↻"));
+    assert.match(css, /\.loader-ring \{[^}]*border-top-color: #ffffff;[^}]*animation: spin 0\.9s linear infinite;/);
+    assert.ok(!css.includes(".emoji-loader"));
+  });
+
+  it("stays hidden until a note is loading", async () => {
+    const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+    const rules = [...css.matchAll(/#loadingSpinner \{([^}]*)\}/g)].map((m) => m[1]).join("");
+    assert.ok(!/display:/.test(rules), "only the hidden rule and showSpinner set its display");
+  });
+});
