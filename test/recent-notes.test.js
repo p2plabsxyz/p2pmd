@@ -8,6 +8,8 @@ import {
   collectRecentNotes,
   filterRecentNotes,
   isPrivateNoteKey,
+  pageOfNotes,
+  RECENT_PAGE_SIZE,
   RECENT_SEARCH_AFTER,
   shortNoteKey,
 } from "../recent-notes.js";
@@ -53,6 +55,29 @@ describe("recent notes", () => {
     assert.equal(RECENT_SEARCH_AFTER, 10);
     assert.match(app, /roomHistorySearch\?\.classList\.toggle\("hidden", recentRooms\.length <= RECENT_SEARCH_AFTER\)/);
     assert.match(html, /id="room-history-empty"[^>]*>No notes by that name\.</);
+  });
+
+  // Past about ten notes the list was one long scroll.
+  it("shows ten at a time past ten, with pages, and searches all of them", () => {
+    const notes = Array.from({ length: 23 }, (_, i) => ({ key: `hs://s000${String(i).padStart(64, "0")}`, label: `Note - Trip ${i}` }));
+    assert.equal(RECENT_PAGE_SIZE, 10);
+    assert.deepEqual(pageOfNotes(notes, 1).notes.map((n) => n.label), notes.slice(0, 10).map((n) => n.label));
+    assert.equal(pageOfNotes(notes, 3).notes.length, 3);
+    assert.equal(pageOfNotes(notes, 3).pages, 3);
+    // Out of range comes back in range: a search with fewer pages, a note taken off.
+    assert.equal(pageOfNotes(notes, 9).page, 3);
+    assert.equal(pageOfNotes(notes, 0).page, 1);
+    assert.equal(pageOfNotes(notes.slice(0, 10), 2).pages, 1);
+    assert.deepEqual(pageOfNotes([], 1), { notes: [], page: 1, pages: 1 });
+    // The search looks through every note, then pages what it found.
+    const found = filterRecentNotes(notes, "Trip 2");
+    assert.deepEqual(pageOfNotes(found, 1).notes.map((n) => n.label), ["Note - Trip 2", "Note - Trip 20", "Note - Trip 21", "Note - Trip 22"]);
+    const render = app.slice(app.indexOf("function renderRecentRooms()"), app.indexOf("function forgetRecentRoom("));
+    assert.match(render, /const view = pageOfNotes\(shown, recentPage\);/);
+    assert.match(render, /roomHistoryPages\?\.classList\.toggle\("hidden", view\.pages <= 1\);/);
+    assert.match(render, /roomHistoryList\.replaceChildren\(\.\.\.view\.notes\.map/);
+    assert.match(app, /roomHistorySearch\?\.addEventListener\("input", \(\) => \{\n  recentPage = 1;/);
+    assert.match(html, /<nav id="room-history-pages" class="history-pages hidden" aria-label="Pages of recent notes">/);
   });
 
   it("marks private and public notes and says what opening one does", () => {

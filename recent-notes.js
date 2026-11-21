@@ -4,6 +4,9 @@
 
 // Past this many notes the list gets a search box, as on the phone.
 export const RECENT_SEARCH_AFTER = 10;
+// And shows this many at a time, with pages to go through rather than a
+// long list to scroll.
+export const RECENT_PAGE_SIZE = 10;
 
 // A private note's key is the secret its host's keys are made from,
 // hs://s000..., and a public note's is the host's public key, hs://0000...
@@ -41,6 +44,15 @@ export function filterRecentNotes(notes, query) {
   if (!needle) return notes;
   return notes.filter((note) => [note.label, note.key]
     .some((value) => typeof value === "string" && value.toLocaleLowerCase().includes(needle)));
+}
+
+// One page of the notes (found by the search, when there is one): its
+// notes, which page it is, from 1, and how many there are.
+export function pageOfNotes(notes, page, size = RECENT_PAGE_SIZE) {
+  const list = Array.isArray(notes) ? notes : [];
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const at = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
+  return { notes: list.slice((at - 1) * size, at * size), page: at, pages };
 }
 
 // What a note is called in the list when its text has no heading yet.

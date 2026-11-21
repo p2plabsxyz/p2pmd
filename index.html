@@ -94,6 +94,11 @@
               <input id="room-history-search" class="hidden" type="search" placeholder="Search notes" aria-label="Search recent notes" />
               <p id="room-history-empty" class="setup-help hidden">No notes by that name.</p>
               <div id="room-history-list"></div>
+              <nav id="room-history-pages" class="history-pages hidden" aria-label="Pages of recent notes">
+                <button id="room-history-prev" class="history-page-button" type="button">Previous</button>
+                <span id="room-history-page" class="history-page-label" aria-live="polite"></span>
+                <button id="room-history-next" class="history-page-button" type="button">Next</button>
+              </nav>
               <a id="room-history-manage" class="history-row" href="peersky://settings/p2p-data" target="_blank" aria-label="Manage stored note data">
                 <span class="history-name">Stored note data</span>
                 <span class="history-action">Manage</span>

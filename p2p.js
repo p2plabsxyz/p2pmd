@@ -51,6 +51,10 @@ import {
   roomHistorySearch,
   roomHistoryEmpty,
   roomHistoryList,
+  roomHistoryPages,
+  roomHistoryPrev,
+  roomHistoryNext,
+  roomHistoryPage,
   hostAwayNotice,
   loadingMessage,
 } from "./common.js";
@@ -64,6 +68,7 @@ import {
   filterRecentNotes,
   isPrivateNoteKey,
   RECENT_SEARCH_AFTER,
+  pageOfNotes,
   shortNoteKey,
 } from "./recent-notes.js";
 import { diffTextChange } from "./text-diff.js";
@@ -4839,7 +4844,19 @@ setupNameForm?.addEventListener("submit", (event) => {
   setupNameForm.classList.add("hidden");
   setupNameRow.classList.remove("hidden");
 });
-roomHistorySearch?.addEventListener("input", renderRecentRooms);
+// A new search starts on its first page.
+roomHistorySearch?.addEventListener("input", () => {
+  recentPage = 1;
+  renderRecentRooms();
+});
+roomHistoryPrev?.addEventListener("click", () => {
+  recentPage -= 1;
+  renderRecentRooms();
+});
+roomHistoryNext?.addEventListener("click", () => {
+  recentPage += 1;
+  renderRecentRooms();
+});
 
 joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -5222,6 +5239,8 @@ initMarkdown();
 initToolbar();
 
 let recentRooms = [];
+// The page of the list in sight, from 1.
+let recentPage = 1;
 
 async function loadRecentRooms() {
   if (!roomHistoryList) return;
@@ -5262,10 +5281,17 @@ async function loadRecentRooms() {
 function renderRecentRooms() {
   if (!roomHistoryList) return;
   const shown = filterRecentNotes(recentRooms, roomHistorySearch?.value);
+  // Ten at a time past ten, with Previous and Next, rather than a long list.
+  const view = pageOfNotes(shown, recentPage);
+  recentPage = view.page;
   roomHistory?.classList.toggle("hidden", recentRooms.length === 0);
   roomHistorySearch?.classList.toggle("hidden", recentRooms.length <= RECENT_SEARCH_AFTER);
   roomHistoryEmpty?.classList.toggle("hidden", shown.length > 0 || recentRooms.length === 0);
-  roomHistoryList.replaceChildren(...shown.map((note) => {
+  roomHistoryPages?.classList.toggle("hidden", view.pages <= 1);
+  if (roomHistoryPrev) roomHistoryPrev.disabled = view.page <= 1;
+  if (roomHistoryNext) roomHistoryNext.disabled = view.page >= view.pages;
+  if (roomHistoryPage) roomHistoryPage.textContent = `${view.page} of ${view.pages}`;
+  roomHistoryList.replaceChildren(...view.notes.map((note) => {
     const name = note.label || shortNoteKey(note.key);
     const isPrivate = isPrivateNoteKey(note.key);
     const action = note.hosted ? "Reopen" : "Join";

@@ -450,6 +450,44 @@ main {
   gap: 0.5rem;
 }
 
+/* Ten notes at a time, with small buttons to the others. */
+.history-pages {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+}
+
+.history-pages.hidden {
+  display: none;
+}
+
+.history-page-button {
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  color: var(--link-accent);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.3rem 0.75rem;
+}
+
+.history-page-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.history-page-button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--setup-accent) 45%, var(--panel-border));
+}
+
+.history-page-label {
+  color: var(--muted-text);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .history-row {
   align-items: center;
   background: var(--panel-bg);
