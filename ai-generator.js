@@ -21,7 +21,7 @@ import {
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, buildMessages, EDIT_SLIDES } from "./ai-text.js";
+import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, withoutChatter, buildMessages, EDIT_SLIDES } from "./ai-text.js";
 import { streamChat, whenSent, combinePrompts, waitStatus } from "./ai-run.js";
 import { createModelMenu, routeText, memoryInUse } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
@@ -878,6 +878,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   const draw = () => {
     frame = 0;
     let text = stripThink(content);
+    // What the model says to the person never goes into the note.
+    if (mode === "new") text = withoutChatter(text, { final: false });
     if (!slides) text = withoutSlideMarks(text);
     if (!text.trim()) return;
     store?.update(jobId, { partial: text });
@@ -988,6 +990,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
 
   // A loop is cut back to its first copy.
   output = loop ? loop.kept : stripThink(content).trim();
+  if (mode === "new") output = withoutChatter(output).trim();
   if (!slides) output = withoutSlideMarks(output).trim();
   const held = live ? endAiWriting() : { kept: true };
   if (live) renderNow();

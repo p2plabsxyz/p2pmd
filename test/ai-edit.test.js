@@ -286,3 +286,18 @@ describe("what is said after", () => {
     assert.equal(cleanRewrite("## A\n\nold", "new"), "## A\n\nnew");
   });
 });
+
+describe("what the model says around its part", () => {
+  it("never goes into the note", () => {
+    const { text, applied } = edit(NOTE, "Add a row to the table: Food, 150 EUR.",
+      "Here is the updated section with the new row:\n\n```markdown\n## Budget\n\n| Item | Cost |\n| --- | --- |\n| Flights | 220 EUR |\n| Hotel | 480 EUR |\n| Food | 150 EUR |\n```\n\nLet me know if you'd like any other changes!");
+    assert.equal(applied.length, 1);
+    assert.equal(text, NOTE.replace("| Hotel | 480 EUR |\n", "| Hotel | 480 EUR |\n| Food | 150 EUR |\n"));
+    assert.equal(cleanRewrite("## A\n\nold", "Sure! Here's the revised part:\n\n## A\n\nnew"), "## A\n\nnew");
+  });
+
+  it("is not taken for the new heading", () => {
+    const part = "# Trip to Lisbon";
+    assert.equal(planEdit(part, "Here's the new heading:\n\n# Trip to Porto", { note: NOTE, kind: "heading" }).text, "# Trip to Porto");
+  });
+});

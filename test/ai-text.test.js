@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chooseMode, stripThink, countWords, deltaParts, errorText, needsSettings } from "../ai-text.js";
+import { chooseMode, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages } from "../ai-text.js";
 
 describe("what a prompt asks for", () => {
   it("writes a new note into an empty one", () => {
@@ -75,5 +75,102 @@ describe("the Create with AI panel", () => {
     assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML/);
     assert.equal(source.match(/aiLogDialog\.showModal\(\)/g).length, 1);
     assert.doesNotMatch(source, /\balert\(/);
+  });
+});
+
+// "create an invoice template" gave a note that began "Here's a professional
+// invoice template..." and ended "Let me know if you'd like any changes!".
+describe("what a model says around a document", () => {
+  it("leaves out a lead-in, the rule under it, and a sign-off with its rule", () => {
+    const answer = [
+      "Sure! Here's a professional invoice template you can customize:",
+      "",
+      "---",
+      "",
+      "# INVOICE",
+      "",
+      "**Invoice #:** 001",
+      "",
+      "| Item | Cost |",
+      "| --- | --- |",
+      "| Design | 100 |",
+      "",
+      "**Notes:** Payment is due within 30 days.",
+      "",
+      "---",
+      "",
+      "**Note:** Replace the bracketed placeholders with your own details.",
+      "",
+      "Let me know if you'd like any changes!",
+    ].join("\n");
+    assert.equal(withoutChatter(answer), "# INVOICE\n\n**Invoice #:** 001\n\n| Item | Cost |\n| --- | --- |\n| Design | 100 |\n\n**Notes:** Payment is due within 30 days.");
+  });
+
+  it("leaves out a closing line about the document itself", () => {
+    // Seen from Qwen3.5 0.8B on the desktop for "create an invoice template".
+    assert.equal(withoutChatter("# Invoice\n\n- **Total**: [Insert Total]\n\n---\n*This template can be customized to match specific company policies and industry standards.*"), "# Invoice\n\n- **Total**: [Insert Total]");
+    assert.equal(withoutChatter("# Invoice\n\n*Thank you for your business!*"), "# Invoice\n\n*Thank you for your business!*");
+  });
+
+  it("takes a document out of a ```markdown fence, and leaves code alone", () => {
+    assert.equal(withoutChatter("Here is the template:\n\n```markdown\n# Invoice\n\n- Item\n```\n\nFeel free to customize this template."), "# Invoice\n\n- Item");
+    assert.equal(withoutChatter("```md\n# Plan\n```"), "# Plan");
+    assert.equal(withoutChatter("```\n# Title\n\n- one\n```"), "# Title\n\n- one");
+    assert.equal(withoutChatter("```bash\n# install\nnpm i\n```"), "```bash\n# install\nnpm i\n```");
+    assert.equal(withoutChatter("```\n# install\nnpm i\n```"), "```\n# install\nnpm i\n```");
+    // Cut off before its end: the fence still goes.
+    assert.equal(withoutChatter("```markdown\n# Plan\n- a"), "# Plan\n- a");
+  });
+
+  it("knows the usual ways a model hands a document over", () => {
+    for (const lead of [
+      "Here is the updated section:",
+      "Here's your packing list for the hike.",
+      "Certainly, here is a meeting agenda.",
+      "Of course!",
+      "I've created a simple budget table for you.",
+      "I'll write a short cover letter for you.",
+      "Below is a draft you can use:",
+      "This is your invoice template:",
+      "**Here's the revised version:**",
+      // Seen from Qwen3.5 2B on a phone for "create an invoice template".
+      "You can copy and paste the code below into a text editor, save it as an `.html` file, or use it as a guide.",
+      "This is a responsive, modern template that looks good in most web browsers.",
+      "Simply copy the template below.",
+    ]) {
+      assert.equal(withoutChatter(`${lead}\n\n# Doc\n\nText`), "# Doc\n\nText", lead);
+    }
+  });
+
+  it("keeps what is the document's own", () => {
+    // A letter that asks for questions, a poem, a word like "Great" in a title.
+    assert.equal(withoutChatter("Dear Sam,\n\nThe heater is broken.\n\nLet me know if you have any questions."), "Dear Sam,\n\nThe heater is broken.\n\nLet me know if you have any questions.");
+    assert.equal(withoutChatter("Here's to the crazy ones.\nThe misfits."), "Here's to the crazy ones.\nThe misfits.");
+    assert.equal(withoutChatter("Great Barrier Reef trip\n\n- Snorkel"), "Great Barrier Reef trip\n\n- Snorkel");
+    assert.equal(withoutChatter("# Notes\n\nGood luck!"), "# Notes\n\nGood luck!");
+    assert.equal(withoutChatter("Just add water and stir.\n\nServe hot."), "Just add water and stir.\n\nServe hot.");
+    assert.equal(withoutChatter("This is a list of my goals.\n\n- Run"), "This is a list of my goals.\n\n- Run");
+    // A line the model was given to change is the person's, whatever it says.
+    assert.equal(withoutChatter("I will arrive Monday.\n\nLet me know if you need anything else.", { original: "I will arrive Friday.\n\nLet me know if you need anything else." }), "I will arrive Monday.\n\nLet me know if you need anything else.");
+  });
+
+  it("holds a first line back while it streams, until it shows what it is", () => {
+    assert.equal(withoutChatter("Here's a profess", { final: false }), "");
+    assert.equal(withoutChatter("Here's a professional invoice:\n\n# Inv", { final: false }), "# Inv");
+    assert.equal(withoutChatter("# Invo", { final: false }), "# Invo");
+    assert.equal(withoutChatter("```markdown\n# Invo", { final: false }), "# Invo");
+    assert.equal(withoutChatter("Milk\nEggs", { final: false }), "Milk\nEggs");
+  });
+
+  it("is asked for less of in the first place", () => {
+    const [system] = buildMessages("new", "create an invoice template", "");
+    assert.match(system.content, /Return ONLY the document itself/);
+    assert.match(system.content, /no introduction before it, no notes or offers after it, and no code fence around it/);
+  });
+
+  it("is used on what goes into the note, as it comes and at the end", async () => {
+    const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(source, /if \(mode === "new"\) text = withoutChatter\(text, \{ final: false \}\);/);
+    assert.match(source, /if \(mode === "new"\) output = withoutChatter\(output\)\.trim\(\);/);
   });
 });

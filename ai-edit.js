@@ -16,6 +16,7 @@
 //
 // Text only, so it can be tested without a page; ai-generator.js applies it.
 import { headingsOf } from "./outline.js";
+import { withoutChatter } from "./ai-text.js";
 
 // Above this many separate changes the part goes in as one.
 export const MAX_HUNKS = 40;
@@ -194,7 +195,8 @@ function lineKey(line) {
 // may wrap an answer in, and with the part's heading back when it left only
 // that out.
 export function cleanRewrite(part, output) {
-  let text = String(output ?? "").replace(/\r\n?/g, "\n");
+  // Without "Here is the updated section:" and the like (ai-text.js).
+  let text = withoutChatter(String(output ?? "").replace(/\r\n?/g, "\n"), { original: part });
   const fenced = /^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(text);
   if (fenced && !/^\s*```/.test(part)) text = fenced[1];
   text = text.replace(/^\n+/, "").trimEnd();
@@ -293,7 +295,7 @@ function wordHunk(offset, before, after) {
 // writing past its part, which would double them.
 export function planEdit(part, output, { note = "", kind = "note", keepTail = false } = {}) {
   const before = String(part ?? "");
-  const raw = String(output ?? "").trim();
+  const raw = withoutChatter(String(output ?? ""), { original: before }).trim();
   if (!raw) return { reject: "empty" };
   if (kind !== "note" && /^\W*DELETED?\W*$/i.test(raw)) return { text: "", hunks: [{ start: 0, end: before.length, text: "" }] };
   if (kind === "heading") {
