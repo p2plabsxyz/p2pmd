@@ -54,6 +54,7 @@ import {
   hostAwayNotice,
   loadingMessage,
 } from "./common.js";
+import { slideKeyFor } from "./slide-keys.js";
 import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdown, renderDocument } from "./noteEditor.js";
 import { initToolbar, applySynchronizedLatexMode } from "./toolbar.js";
 import { describeP2pmdNote, p2pmdNoteTitle } from "./note-title.js";
@@ -102,6 +103,11 @@ let privateHyperdriveUrl = null;
 let draftDriveUrl = null;
 let lastDraftPayload = null;
 let justCreatedRoom = false;
+// While Create with AI writes into the note, the words show as they come but
+// the note itself is still the text it had: { text, shown }. Nothing of the
+// half-written answer is sent to peers or saved, and the person cannot type
+// into it. Anything else that changes the note ends it.
+let aiWriting = null;
 
 let ydoc = null;
 let ytext = null;
@@ -1122,7 +1128,7 @@ async function saveDraft({ force = false } = {}) {
   if (!currentRoomKey) return;
   if (draftSaveInFlight && !force) return;
   try {
-    const payload = buildDraftPayload(markdownInput.value || "");
+    const payload = buildDraftPayload(noteText());
     const serialized = JSON.stringify(payload);
     if (!force && serialized === lastDraftPayload) {
       return;
@@ -1416,6 +1422,7 @@ function persistRoomState(state) {
 
 export function scheduleSend() {
   if (!currentRoomUrl) return;
+  if (aiHoldsNote()) return;
   if (!canEdit()) {
     // Whatever changed the text while the host is away goes back.
     const kept = ydoc && ytext ? getYTextSnapshot() : lastSentContent;
@@ -2086,7 +2093,7 @@ function destroyYjs(skipSave = false, clearLineAttributions = true) {
 
 async function postContentNow() {
   if (!currentRoomUrl) return;
-  const content = markdownInput.value;
+  const content = noteText();
   const outgoingLineAttributions = getLineAttributionsPayload();
   lastSentContent = content;
   try {
@@ -2181,7 +2188,7 @@ export function scheduleDraftSave() {
   if (!currentRoomKey) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const payload = markdownInput.value || "";
+    const payload = noteText();
     saveRoomDraft(currentRoomKey, payload);
     saveRoomToHyperdrive(currentRoomKey, payload);
     saveDraft();
@@ -2505,15 +2512,77 @@ function updateRoomStatus({ key, localUrl }) {
   }));
   roomStatus.classList.remove("hidden");
   setView("editor");
+  announceNote();
+}
+
+// The note open now, as its canonical key, for what keeps things per note
+// (Create with AI's runs and memory). "" on the start screen.
+export function currentNoteKey() {
+  return currentRoomKey ? canonicalNoteKey(currentRoomKey) || currentRoomKey : "";
+}
+
+// Said each time the note changes, opened or left, so nothing of one note
+// stays on screen in another.
+function announceNote() {
+  document.dispatchEvent(new CustomEvent("p2pmd:note", { detail: { key: currentNoteKey() } }));
+}
+
+// The slide the caret is in, shown, as a click in the note does.
+export function showSlideAtCaret() {
+  if (!isSlideMode) return false;
+  const slideIndex = getCursorSlideIndex();
+  if (slideIndex < slidesData.length) showInlineSlide(slideIndex);
+  return true;
 }
 
 function canEdit() {
   return !currentRoomUrl || currentRole === "host" || (hostReachable && seededFromHost);
 }
 
+// Whether Create with AI still holds the note. A note that shows anything
+// but its words was changed by something else: a peer, a fetch, Clear.
+// That is the note now, and the hold ends.
+function aiHoldsNote() {
+  if (!aiWriting) return false;
+  if (markdownInput.value === aiWriting.shown) return true;
+  aiWriting = null;
+  updateEditable();
+  return false;
+}
+
+// The note as it is to peers and drafts: what it held before Create with AI
+// began, while its words are still coming.
+function noteText() {
+  return aiHoldsNote() ? aiWriting.text : markdownInput.value || "";
+}
+
+export function startAiWriting() {
+  aiWriting = { text: markdownInput.value, shown: markdownInput.value };
+  updateEditable();
+}
+
+// The answer so far, into the note. False once something else changed it.
+export function showAiText(text) {
+  if (!aiHoldsNote()) return false;
+  markdownInput.value = text;
+  aiWriting.shown = markdownInput.value;
+  return true;
+}
+
+// The note back as it was, unless something else changed it meanwhile.
+// Says which: kept is false when the note is not Create with AI's to put
+// back.
+export function endAiWriting() {
+  const held = aiHoldsNote() ? aiWriting : null;
+  aiWriting = null;
+  if (held) markdownInput.value = held.text;
+  updateEditable();
+  return { kept: !!held, text: held ? held.text : markdownInput.value };
+}
+
 function updateEditable() {
   const editable = canEdit();
-  markdownInput.readOnly = !editable;
+  markdownInput.readOnly = !editable || !!aiWriting;
   editorPage?.classList.toggle("host-away", !editable);
 }
 
@@ -3421,7 +3490,7 @@ async function joinRoom(key, state = {}) {
 
 async function disconnectRoom() {
   const disconnectKey = currentRoomKey;
-  const disconnectContent = markdownInput.value || "";
+  const disconnectContent = noteText();
 
   if (disconnectKey) {
     saveRoomDraft(disconnectKey, disconnectContent);
@@ -3495,6 +3564,7 @@ async function disconnectRoom() {
   seededFromHost = false;
   setHostAway(false);
   updateEditable();
+  announceNote();
   setView("setup");
   await loadRecentRooms();
 }
@@ -5000,6 +5070,12 @@ async function uploadMediaToHyperdrive(file) {
 }
 
 markdownInput.addEventListener("drop", async (e) => {
+  // Read only while the host is away or Create with AI writes: a picture
+  // dropped then would go in around text that is not the note's.
+  if (markdownInput.readOnly) {
+    if (e.dataTransfer?.files?.length) e.preventDefault();
+    return;
+  }
   const files = e.dataTransfer?.files;
   if (!files || files.length === 0) return;
   const imageFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -5113,26 +5189,14 @@ fullPreviewButton.addEventListener("click", openFullPreview);
 
 document.addEventListener("keydown", (e) => {
   if (!isSlideMode) return;
-  
-  // Only navigate slides if focus is NOT on the markdown editor
-  const isFocusedOnEditor = document.activeElement === markdownInput;
-  if (isFocusedOnEditor) return;
-  
-  if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-    e.preventDefault();
-    prevInlineSlide();
-  } else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " ") {
-    e.preventDefault();
-    nextInlineSlide();
-  } else if (e.key === "Escape") {
-    exitSlideMode();
-  } else if (e.key === "Home") {
-    e.preventDefault();
-    showInlineSlide(0);
-  } else if (e.key === "End") {
-    e.preventDefault();
-    showInlineSlide(slidesData.length - 1);
-  }
+  const move = slideKeyFor(e);
+  if (!move) return;
+  if (move !== "exit") e.preventDefault();
+  if (move === "previous") prevInlineSlide();
+  else if (move === "next") nextInlineSlide();
+  else if (move === "first") showInlineSlide(0);
+  else if (move === "last") showInlineSlide(slidesData.length - 1);
+  else exitSlideMode();
 });
 if (clearDraftButton) {
   clearDraftButton.addEventListener("click", async () => {

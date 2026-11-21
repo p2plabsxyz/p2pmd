@@ -391,10 +391,10 @@ function offsetTopInMirror(offset) {
 /* Which source line the editor has scrolled to, plus how far into it. The
    fraction is what carries wrapping: a line that wraps over many visual rows
    is tall, and scrolling through those rows walks the fraction from 0 to 1. */
-function editorTopLine(text, lineHeight) {
+function editorTopLine(text, lineHeight, below = 0) {
   const starts = syncLineStartsFor(text);
   const firstTop = offsetTopInMirror(0);
-  const target = markdownInput.scrollTop;
+  const target = markdownInput.scrollTop + below;
   const topOf = (line) => offsetTopInMirror(starts[line]) - firstTop;
 
   let low = 0;
@@ -415,6 +415,40 @@ function editorTopLine(text, lineHeight) {
   const height = nextTop - lineTop;
   const fraction = height > 0 ? Math.min(1, Math.max(0, (target - lineTop) / height)) : 0;
   return { line: low, fraction };
+}
+
+/* For the outline (layout.js): the line being read at the top of the editor
+   (the one most of the top row shows), and how far down the editor a place
+   in the text is. Null while the editor is hidden. */
+export function editorTopLineNumber() {
+  if (!markdownInput.clientWidth) return null;
+  const text = markdownInput.value || "";
+  try {
+    const lineHeight = prepareSyncMirror(text);
+    return editorTopLine(text, lineHeight, lineHeight * 0.6).line;
+  } catch {
+    return null;
+  }
+}
+
+export function editorOffsetTop(offset) {
+  if (!markdownInput.clientWidth) return null;
+  const text = markdownInput.value || "";
+  try {
+    prepareSyncMirror(text);
+    const at = Math.max(0, Math.min(offset, text.length));
+    return offsetTopInMirror(at) - offsetTopInMirror(0);
+  } catch {
+    return null;
+  }
+}
+
+/* The preview's first element for the block that starts at a line, while the
+   preview is plain blocks (not pages or slides). */
+export function previewNodeForLine(line) {
+  if (!previewDomMatchesBlocks()) return null;
+  const block = previewBlocks.find((b) => b.startLine === line);
+  return block?.nodes.find((n) => n.nodeType === Node.ELEMENT_NODE) || null;
 }
 
 function blockEdgeInPreview(block, previewTop, edge) {
@@ -980,6 +1014,10 @@ async function paginateIeeePreview(runToken, layout, stack) {
 async function repaginateIeeePreview(markdown) {
   if (!md) return;
   if (!markdownPreview.classList.contains("markdown-preview--ieee")) return;
+  // Hidden in the Edit view: there is nothing to measure pages by, and every
+  // block would seem to fit on one. Showing it again resizes the window
+  // (layout.js), which brings the pages back.
+  if (!markdownPreview.clientWidth) return;
 
   const runToken = ++ieeeRunToken;
 
@@ -1103,6 +1141,8 @@ export function renderPreview() {
   }
 
   lastRenderDurationMs = performance.now() - startedAt;
+  // The outline (layout.js) follows the note: typing, a peer's edit, the AI.
+  document.dispatchEvent(new CustomEvent("p2pmd:rendered"));
 }
 
 export function scheduleRender() {

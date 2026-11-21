@@ -17,10 +17,12 @@ P2P Markdown is a real-time, peer-to-peer collaborative markdown editor built in
 - Local publishing to `hyper://` or `ipfs://`
 - On `hyper://`, publish Public (anyone with the link) or Private (encrypted, so only your own linked devices can open it), as on the phone
 - Optional HTTPS sharing for IPFS-published content via `dweb.link` URL mapping
+- Edit, Split and Preview views, as in HackMD: the editor alone by default, side by side with a bar you drag (it stays where you leave it), or the preview alone
+- An outline beside the note: its #, ## and ### headings, nested, a click away in the editor and the preview, with the one you are reading marked. It follows every edit in the room, closes, and on a phone opens from its button
 - Presentation slides mode with speaker notes and navigation
 - Drag-and-drop image upload to IPFS (auto-compressed, inserted as markdown)
 - Draft storage using local Hyperdrive
-- Content generation via local LLMs (with slides format support)
+- Create with AI: a note written, edited or asked about by your own models, its words coming into the note as the model writes them (see below)
 - Offline KaTeX math rendering for inline (`$...$`) and block (`$$...$$`) LaTeX notation
 - Scientific writing templates (Research Paper with IEEE two-column preview/export, Technical Documentation)
 - Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples))
@@ -45,7 +47,7 @@ Your opening content
 ```
 
 **Navigation:**
-- Arrow keys: `←` / `→` to navigate slides
+- Arrow keys: `←` / `→` to navigate slides, and Space for the next one. Keys typed into a field (the note, the AI prompt, the title) stay in the field
 - Click left/right half of screen to navigate
 - Progress bar and slide counter at bottom
 - Auto-detection: slides render automatically when `---` delimiters are present
@@ -55,6 +57,25 @@ Your opening content
 - Full-screen preview mode
 - Export/publish as interactive HTML slides
 - Footer with p2pmd and PeerSky branding
+
+### Create with AI
+
+**Create with AI** under the note writes a new note into an empty one, edits the note, or answers a question about it below the prompt.
+
+- A new note comes into the note as the model writes it, and the preview follows. The note is read only meanwhile, and nothing of a half-written answer goes to peers or into the draft. If a peer changes the note while it writes, the rest comes in below the prompt instead, with Copy and Insert.
+- An edit touches only what it changes. PeerSky works out which part the instruction is about, without a model: the text you selected a moment ago, or the section the instruction names ("fix the typo in the Plan section", "add a row to the table"). The model gets that part alone and writes it again, and only the lines and words that differ go into the note, one change at a time, with a caret named **AI** shown where each one lands. The rest of the note is never written again, the note stays yours to write in meanwhile, and what someone else in the room changed during the run stays. When nothing says where ("fix all typos"), the model gets the whole note, and still only what differs goes in. An answer that wrote past its part, or whose place in the note is gone, is shown below the prompt instead.
+- The pill under the prompt picks the model: **Automatic** (a model picked for each prompt) or one of your models, with where it is ("This computer", a device's name). A mark shows the ones that read pictures. The choice is kept for P2PMD alone. If that model is gone later, Automatic takes over and the panel says so. With another AI server set in Settings, the pill only names its model.
+- While it works, the status says which model writes, where, and the memory it holds there, as in "Writing… · Qwen3.5 9B on Studio · 7.4 GB memory in use".
+- Prompts sent while it works are taken (Ctrl/Cmd+Enter, or Send). Before the model has begun to write, it starts again with all of them, so one answer covers them; once it writes, they run after it. Stop ends it and puts the prompts that did not run back in the box.
+- Once it is done the prompt box is empty for the next one. **Undo** puts the note back as it was (after an edit, it takes back the AI's changes alone and keeps what was written elsewhere since), and Cmd+Z in the note takes an answer or a change back. **Retry** runs the same prompt again with the same model in place of the last answer, and Undo after it still goes back to the note before either.
+- The note turns into slides only when you ask for them, or when it already is. Otherwise a `---` line from the model is written `***` (the same line across the page), or a heading when it sits under a line of words.
+- A model that sends nothing for two minutes (five before its first words, while it may still be loading) is stopped, with Retry. One that keeps writing is never cut off.
+- **Clear** empties the prompt with the note.
+- A reload in the middle of an answer loses nothing: the prompt is back in the box, the words so far show below it (not in the note, which stays as it was), and History lists the run as stopped, with how far it got and **Retry**. A stopped run is never saved to AI memory as if it had finished, and each note keeps its own.
+- The panel stays open when a run is done, with its status, Undo and Retry. The gear in its corner opens Settings > AI / LLMs.
+- While another answer has the model, the status says "Waiting for another answer to finish…", and the answer starts once it may.
+- A model that gets stuck repeating itself (the same few characters a dozen times, or the same line six times) is stopped at once. The words up to the first copy show below the prompt, the note stays as it was, and the status says "Stopped: the model kept repeating itself." with **Retry**. Tables, lists, rules and code blocks repeat on purpose and are left alone.
+- A note made with AI memory on keeps the time of the newest memory it had. When newer AI memory is about it (the question in a chat shares the note's words, decided on this device with no model), the panel says so quietly, with **Update** (an edit that uses the new memory) and **Dismiss** (remembered). Nothing changes until you pick Update, and nothing shows with AI memory off.
 
 ### Math & Scientific Writing
 

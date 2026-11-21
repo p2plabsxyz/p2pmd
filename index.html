@@ -6,6 +6,7 @@
     <link rel="icon" type="image/png" href="peersky://static/assets/p2pmd.ico" />
     <title>P2P Markdown</title>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./model-menu.css" />
     <link rel="stylesheet" href="./lib/katex.min.css" />
   </head>
   <body>
@@ -156,6 +157,17 @@
                 <span id="room-role-badge" class="role-badge hidden">client</span>
               </div>
             </div>
+            <div class="view-controls">
+              <button id="outline-toggle" class="view-button" type="button" aria-controls="outline-panel" aria-expanded="false" title="Outline">
+                <span class="view-icon" aria-hidden="true"></span>
+                <span class="view-button-text">Outline</span>
+              </button>
+              <div id="view-modes" class="view-modes" role="group" aria-label="View">
+                <button type="button" data-view="edit" aria-pressed="true" title="Edit: the editor alone">Edit</button>
+                <button type="button" data-view="split" aria-pressed="false" title="Split: editor and preview side by side">Split</button>
+                <button type="button" data-view="preview" aria-pressed="false" title="Preview: the preview alone">Preview</button>
+              </div>
+            </div>
             <a id="peers-link" class="room-peers" href="./peers.html" target="_blank" rel="noopener noreferrer">
               Peers: <span id="peers-count">0</span>
             </a>
@@ -175,91 +187,114 @@
           The host is away. You can read the note, and editing comes back when they return.
         </p>
 
-        <section id="editor-panel">
-          <div id="editor-left-column">
-            <div id="formatting-toolbar">
-              <button id="toolbar-bold" class="toolbar-btn" title="Bold (Ctrl/Cmd+B)">
-                <span class="toolbar-icon icon-bold"></span>
-              </button>
-              <button id="toolbar-italic" class="toolbar-btn" title="Italic (Ctrl/Cmd+I)">
-                <span class="toolbar-icon icon-italic"></span>
-              </button>
-              <div class="toolbar-divider"></div>
-              <button id="toolbar-h1" class="toolbar-btn" title="Heading 1">
-                <span class="toolbar-icon icon-h1"></span>
-              </button>
-              <button id="toolbar-h2" class="toolbar-btn" title="Heading 2">
-                <span class="toolbar-icon icon-h2"></span>
-              </button>
-              <div class="toolbar-divider"></div>
-              <button id="toolbar-ul" class="toolbar-btn" title="Bullet List">
-                <span class="toolbar-icon icon-ul"></span>
-              </button>
-              <button id="toolbar-ol" class="toolbar-btn" title="Numbered List">
-                <span class="toolbar-icon icon-ol"></span>
-              </button>
-              <div class="toolbar-divider"></div>
-              <button id="toolbar-link" class="toolbar-btn" title="Insert Link (Ctrl/Cmd+K)">
-                <span class="toolbar-icon icon-link"></span>
-              </button>
-              <button id="toolbar-image" class="toolbar-btn" title="Insert Image">
-                <span class="toolbar-icon icon-image"></span>
-              </button>
-              <div class="toolbar-divider"></div>
-              <button id="toolbar-inline-code" class="toolbar-btn" title="Inline Code">
-                <span class="toolbar-icon icon-inline-code"></span>
-              </button>
-              <button id="toolbar-code" class="toolbar-btn" title="Code Block">
-                <span class="toolbar-icon icon-code"></span>
-              </button>
-              <button id="toolbar-quote" class="toolbar-btn" title="Quote">
-                <span class="toolbar-icon icon-quote"></span>
-              </button>
-              <div class="toolbar-divider"></div>
-              <button id="toolbar-latex-templates" class="toolbar-btn" title="Toggle LaTeX Mode">
-                <span class="toolbar-icon icon-latex-template"></span>
-              </button>
-              <div id="latex-toolbar-group" class="hidden" role="group" aria-label="LaTeX tools">
-                <div class="toolbar-latex-actions" role="group" aria-label="Math insertion tools">
-                  <button id="toolbar-math-inline" class="toolbar-btn" title="Inline Math ($...$)">
-                    <span class="toolbar-icon icon-math-inline"></span>
-                  </button>
-                  <button id="toolbar-math-block" class="toolbar-btn" title="Block Math ($$...$$)">
-                    <span class="toolbar-icon icon-math-block"></span>
-                  </button>
-                  <button id="toolbar-template-picker" class="toolbar-btn" title="LaTeX Templates" aria-haspopup="true" aria-expanded="false">
-                    <span class="toolbar-icon icon-template-menu"></span>
-                  </button>
+        <div id="editor-body">
+          <nav id="outline-panel" aria-labelledby="outline-title">
+            <div class="outline-head">
+              <h2 id="outline-title">Outline</h2>
+              <button id="outline-close" class="outline-close" type="button" aria-label="Close the outline" title="Close the outline"></button>
+            </div>
+            <p id="outline-empty" class="outline-empty">Headings (#, ## and ###) show up here.</p>
+            <ul id="outline-list" class="outline-list"></ul>
+          </nav>
+          <section id="editor-panel" data-view="edit">
+            <div id="editor-left-column">
+              <div id="formatting-toolbar">
+                <button id="toolbar-bold" class="toolbar-btn" title="Bold (Ctrl/Cmd+B)">
+                  <span class="toolbar-icon icon-bold"></span>
+                </button>
+                <button id="toolbar-italic" class="toolbar-btn" title="Italic (Ctrl/Cmd+I)">
+                  <span class="toolbar-icon icon-italic"></span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button id="toolbar-h1" class="toolbar-btn" title="Heading 1">
+                  <span class="toolbar-icon icon-h1"></span>
+                </button>
+                <button id="toolbar-h2" class="toolbar-btn" title="Heading 2">
+                  <span class="toolbar-icon icon-h2"></span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button id="toolbar-ul" class="toolbar-btn" title="Bullet List">
+                  <span class="toolbar-icon icon-ul"></span>
+                </button>
+                <button id="toolbar-ol" class="toolbar-btn" title="Numbered List">
+                  <span class="toolbar-icon icon-ol"></span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button id="toolbar-link" class="toolbar-btn" title="Insert Link (Ctrl/Cmd+K)">
+                  <span class="toolbar-icon icon-link"></span>
+                </button>
+                <button id="toolbar-image" class="toolbar-btn" title="Insert Image">
+                  <span class="toolbar-icon icon-image"></span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button id="toolbar-inline-code" class="toolbar-btn" title="Inline Code">
+                  <span class="toolbar-icon icon-inline-code"></span>
+                </button>
+                <button id="toolbar-code" class="toolbar-btn" title="Code Block">
+                  <span class="toolbar-icon icon-code"></span>
+                </button>
+                <button id="toolbar-quote" class="toolbar-btn" title="Quote">
+                  <span class="toolbar-icon icon-quote"></span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button id="toolbar-latex-templates" class="toolbar-btn" title="Toggle LaTeX Mode">
+                  <span class="toolbar-icon icon-latex-template"></span>
+                </button>
+                <div id="latex-toolbar-group" class="hidden" role="group" aria-label="LaTeX tools">
+                  <div class="toolbar-latex-actions" role="group" aria-label="Math insertion tools">
+                    <button id="toolbar-math-inline" class="toolbar-btn" title="Inline Math ($...$)">
+                      <span class="toolbar-icon icon-math-inline"></span>
+                    </button>
+                    <button id="toolbar-math-block" class="toolbar-btn" title="Block Math ($$...$$)">
+                      <span class="toolbar-icon icon-math-block"></span>
+                    </button>
+                    <button id="toolbar-template-picker" class="toolbar-btn" title="LaTeX Templates" aria-haspopup="true" aria-expanded="false">
+                      <span class="toolbar-icon icon-template-menu"></span>
+                    </button>
+                  </div>
                 </div>
+                <button id="viewSlidesButton" class="toolbar-btn" title="View as Slides">
+                  <span class="toolbar-icon icon-slides"></span>
+                </button>
+                <button id="fullPreviewButton" class="toolbar-btn hidden" title="Full Screen Preview">
+                  <span class="toolbar-icon icon-fullscreen"></span>
+                </button>
               </div>
-              <button id="viewSlidesButton" class="toolbar-btn" title="View as Slides">
-                <span class="toolbar-icon icon-slides"></span>
-              </button>
-              <button id="fullPreviewButton" class="toolbar-btn hidden" title="Full Screen Preview">
-                <span class="toolbar-icon icon-fullscreen"></span>
-              </button>
-            </div>
-            <div id="latex-template-options" class="toolbar-template-menu hidden" role="menu" aria-label="LaTeX templates"></div>
-            <div id="editor-textarea-wrapper">
-              <textarea
-                id="markdownInput"
-                spellcheck="false"
-                placeholder="Write Markdown here"
-              ></textarea>
-            </div>
+              <div id="latex-template-options" class="toolbar-template-menu hidden" role="menu" aria-label="LaTeX templates"></div>
+              <div id="editor-textarea-wrapper">
+                <textarea
+                  id="markdownInput"
+                  spellcheck="false"
+                  placeholder="Write Markdown here"
+                ></textarea>
+              </div>
 
-          </div>
-          <div id="preview-container">
-            <div id="markdownPreview"></div>
-            <div id="slidesPreview" class="hidden"></div>
-          </div>
-        </section>
+            </div>
+            <div
+              id="split-divider"
+              role="separator"
+              tabindex="0"
+              aria-orientation="vertical"
+              aria-controls="editor-left-column preview-container"
+              aria-label="Editor and preview width"
+              aria-valuemin="20"
+              aria-valuemax="80"
+              aria-valuenow="50"
+              title="Drag to resize. Double-click for half and half."
+            ></div>
+            <div id="preview-container">
+              <div id="markdownPreview"></div>
+              <div id="slidesPreview" class="hidden"></div>
+            </div>
+          </section>
+        </div>
+        <div id="outline-scrim" class="hidden"></div>
 
         <section id="dweb-bottom">
           <section id="dweb-container">
             <div class="publish-controls">
               <label for="protocolSelect">
-                <select id="protocolSelect">
+                <select id="protocolSelect" aria-label="Publish with">
                   <option value="hyper" selected>hyper://</option>
                   <option value="ipfs">ipfs://</option>
                   <option value="https">https://</option>
@@ -271,35 +306,68 @@
                   <option value="private">Private</option>
                 </select>
               </label>
-              <input id="titleInput" type="text" placeholder="Document title" class="hidden" />
-              <button id="publishButton">Publish</button>
-              <button id="clearDraftButton">Clear</button>
+              <input id="titleInput" type="text" placeholder="Document title" aria-label="Document title" class="hidden" />
+              <button id="publishButton" class="bar-button primary" type="button">Publish</button>
+              <button id="clearDraftButton" class="bar-button" type="button" title="Empty the note">Clear</button>
             </div>
             <div id="ai-toggle-container">
-              <button id="toggleAiButton">🤖 Create with AI</button>
+              <button id="toggleAiButton" type="button" aria-expanded="false" aria-controls="ai-container">
+                <span class="ai-toggle-icon" aria-hidden="true"></span>
+                <span>Create with AI</span>
+              </button>
             </div>
             <div id="fetchContainer">
-              <input id="fetchCidInput" type="text" placeholder="Enter hyper://, ipfs://, or https:// URL" />
-              <button id="fetchButton">Fetch</button>
+              <input id="fetchCidInput" type="text" placeholder="hyper://, ipfs:// or https:// URL" aria-label="Address to fetch into the note" />
+              <button id="fetchButton" class="bar-button" type="button">Fetch</button>
             </div>
           </section>
 
           <ul id="publishList"></ul>
 
-          <section id="ai-container" class="hidden">
-            <textarea id="aiPromptBox" rows="3">
+          <section id="ai-container" class="hidden" aria-labelledby="ai-title">
+            <div class="ai-head">
+              <h2 id="ai-title">Create with AI</h2>
+              <p id="ai-hint">Writes a new note, edits this one, or answers a question about it.</p>
+              <a id="ai-settings" class="ai-settings" href="peersky://settings/llm" target="_blank" rel="noopener" aria-label="AI / LLM settings" title="AI / LLM settings"></a>
+            </div>
+            <div id="ai-suggest" class="ai-suggest hidden" role="status">
+              <p id="ai-suggest-text"></p>
+              <div class="ai-suggest-actions">
+                <button id="ai-suggest-update" class="bar-button" type="button">Update</button>
+                <button id="ai-suggest-dismiss" class="bar-button quiet" type="button">Dismiss</button>
+              </div>
+            </div>
+            <div class="ai-prompt">
+              <textarea id="aiPromptBox" rows="3" aria-labelledby="ai-title" aria-describedby="ai-hint" placeholder="Describe a note, an edit, or ask about this note">
 Write a playful README for a moonlight café that serves stardust lattes, with a menu list and a quirky FAQ.</textarea
-            >
+              >
+              <div class="ai-prompt-bar">
+                <div id="ai-model" class="ai-model"></div>
+              </div>
+            </div>
             <div id="ai-buttons">
-              <button id="generateButton">✨ Generate</button>
-              <button id="showAiLog">📋 Open Logs</button>
+              <button id="generateButton" class="bar-button primary" type="button" title="Generate (Ctrl/Cmd+Enter)">Generate</button>
+              <button id="sendPromptButton" class="bar-button hidden" type="button" title="Send this prompt too (Ctrl/Cmd+Enter)">Send</button>
+              <p id="ai-status" role="status"></p>
+              <button id="showAiLog" class="bar-button quiet" type="button">Logs</button>
+            </div>
+            <div id="ai-answer" class="hidden">
+              <div class="ai-answer-head">
+                <span id="ai-answer-label">Answer</span>
+                <button id="copyAiAnswer" class="bar-button" type="button">Copy</button>
+                <button id="insertAiAnswer" class="bar-button" type="button">Insert into note</button>
+              </div>
+              <p id="ai-answer-text"></p>
             </div>
           </section>
         </section>
 
-        <dialog id="aiLogDialog">
+        <dialog id="aiLogDialog" class="ai-dialog" aria-labelledby="aiLogTitle">
+          <div class="ai-dialog-head">
+            <h2 id="aiLogTitle">AI logs</h2>
+            <button id="closeAiLog" class="ai-dialog-close" type="button" aria-label="Close" title="Close"></button>
+          </div>
           <dl id="aiLogs"></dl>
-          <button id="closeAiLog">Close</button>
         </dialog>
       </section>
     </main>
@@ -313,6 +381,7 @@ Write a playful README for a moonlight café that serves stardust lattes, with a
     <script type="module" src="./noteEditor.js"></script>
     <script type="module" src="./toolbar.js"></script>
     <script type="module" src="./p2p.js"></script>
+    <script type="module" src="./layout.js"></script>
     <script type="module" src="./ai-generator.js"></script>
   </body>
 </html>
