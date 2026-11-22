@@ -1925,6 +1925,14 @@ main {
   justify-content: flex-end;
 }
 
+/* AI turned off in PeerSky's Settings: PeerSky marks its own pages
+   data-peersky-ai="off", and Create with AI is not there at all. */
+html[data-peersky-ai="off"] #ai-toggle-container,
+html[data-peersky-ai="off"] #ai-container,
+html[data-peersky-ai="off"] #aiLogDialog {
+  display: none !important;
+}
+
 #ai-toggle-container {
   flex: none;
 }
