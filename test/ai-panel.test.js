@@ -102,3 +102,40 @@ describe("a model that repeats itself", () => {
     assert.match(generator, /setStatus\(mode === "question" \? LOOP_STOPPED : `\$\{LOOP_STOPPED\} The note was not changed\.`, "error"\);\n\s+offerRetry\(\);/);
   });
 });
+
+// He opened an old prompt in History while a run wrote a note: it went into
+// the note at once, and the run and what the note had were gone.
+describe("History during a run", () => {
+  const history = generator.slice(generator.indexOf("// ---- History ----"), generator.indexOf("function genSessionId"));
+  const use = history.slice(history.indexOf("function useFromHistory"), history.indexOf("function retryFromHistory"));
+
+  it("opens an item as a view, and only Use this puts it into the note", () => {
+    assert.ok(history.length > 0 && use.length > 0);
+    assert.doesNotMatch(history.replace(use, ""), /markdownInput\.value\s*=|replaceNote\(|editNote\(/);
+    assert.match(history, /\(\) => showMemoryView\(entry\)/);
+    assert.match(history, /\(\) => showStoppedView\(stoppedJob\)/);
+  });
+
+  it("puts nothing in while a run goes or the host is away, as one change Undo takes back", () => {
+    assert.match(use, /if \(useBlocked\(\{ text, running: !!job, readOnly: markdownInput\.readOnly \}\)\) return refreshView\(\);\n\s+const before = markdownInput\.value;\n\s+replaceNote\(text\);/);
+    assert.match(use, /offerUndo\(before, markdownInput\.value\);/);
+    assert.match(history, /use\.disabled = !!blocked;/);
+  });
+
+  it("lists the run going first, says what it does, and lists it as any other once it is kept", () => {
+    assert.match(history, /running: job \? \{ prompt: combinePrompts\(job\.prompts\), status: job\.status \} : null,/);
+    assert.match(history, /badge: "In progress"/);
+    assert.match(generator, /current\.status = `[^`]+`;\n\s+setStatus\(current\.status, "busy"\);\n\s+historyStatus\(current\);/);
+    assert.match(generator, /if \(busy\) historyChanged\(\);/);
+    assert.match(generator, /\/\/ Saved to AI memory by now: History lists it as any other\.\n\s+historyChanged\(\);\n\s+\/\/ What was sent while it wrote runs now/);
+  });
+
+  it("goes back to the note and the run as they are", () => {
+    assert.match(history, /function backToCurrent\(\) \{\n\s+if \(historyDialog\?\.open\) historyDialog\.close\(\);\n\s+setPanelOpen\(true\);\n\}/);
+    assert.match(history, /historyElement\("button", "bar-button quiet ai-history-current", "Back to current"\)/);
+  });
+
+  it("closes with the note it belongs to", () => {
+    assert.match(generator, /\/\/ History belongs to the note left\.\n\s+if \(historyDialog\?\.open\) historyDialog\.close\(\);/);
+  });
+});

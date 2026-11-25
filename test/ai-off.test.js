@@ -13,13 +13,14 @@ describe("with AI off in PeerSky", () => {
     assert.match(css, /html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog \{\n\s+display: none !important;\n\}/);
   });
 
-  it("closes the panel and the logs as AI goes off", () => {
+  it("closes the panel, the logs and History as AI goes off", () => {
     const start = generator.indexOf('document.addEventListener("peersky-ai-change"');
     assert.ok(start !== -1);
     const handler = generator.slice(start, generator.indexOf("});", start));
     assert.match(handler, /dataset\.peerskyAi !== "off"\) return/);
     assert.match(handler, /setPanelOpen\(false\)/);
     assert.match(handler, /aiLogDialog\.close\(\)/);
+    assert.match(handler, /if \(historyDialog\?\.open\) historyDialog\.close\(\);/);
   });
 
   it("shows everything as before where PeerSky says nothing", () => {

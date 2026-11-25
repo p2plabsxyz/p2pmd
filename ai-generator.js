@@ -28,6 +28,7 @@ import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, edit
 import { createJobStore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
 import { findLoop, LOOP_CHECK_CHARS, LOOP_STOPPED } from "./ai-loop.js";
 import { CONTEXT_ENTRIES, memoryContext, newsContext, memoryRecord, memoryKey, readRecord, writeRecord, memoryNews } from "./ai-memory.js";
+import { historyRows, promptLine, resultOf, useBlocked } from "./ai-history.js";
 
 const APP_ID = "p2pmd";
 const AI_PROMPT_STORAGE = "p2pmd-ai-prompt";
@@ -80,11 +81,13 @@ function setPanelOpen(open) {
 
 toggleAiButton.addEventListener("click", () => setPanelOpen(aiContainer.classList.contains("hidden")));
 // AI turned off in PeerSky's Settings: Local AI is hidden (styles.css),
-// and what was open of it closes. PeerSky stops a run that was going.
+// and what was open of it closes, History too. PeerSky stops a run that
+// was going.
 document.addEventListener("peersky-ai-change", () => {
   if (document.documentElement.dataset.peerskyAi !== "off") return;
   setPanelOpen(false);
   if (aiLogDialog.open) aiLogDialog.close();
+  if (historyDialog?.open) historyDialog.close();
 });
 showAiLog.addEventListener("click", () => aiLogDialog.showModal());
 closeAiLog.addEventListener("click", () => aiLogDialog.close());
@@ -126,169 +129,334 @@ async function memoryEnabled() {
 let noteKey = "";
 let jobs = null;
 
-// History button (appended beside Generate / Logs)
-const aiButtonsEl = document.getElementById("ai-buttons");
-if (aiButtonsEl) {
-  const historyBtn = document.createElement("button");
-  historyBtn.type = "button";
-  historyBtn.className = "bar-button quiet";
-  historyBtn.textContent = "History";
-  aiButtonsEl.appendChild(historyBtn);
+// ---- History ----
 
-  let historyDialog = null;
+// The run going now is on top, marked In progress, and opens the panel as
+// it is. Any other item opens as a view in the dialog, never into the note:
+// Use this puts it in, as one change Undo takes back, and never while a run
+// goes. Back to current leaves the note and the run as they are.
+const historyButton = document.createElement("button");
+historyButton.type = "button";
+historyButton.className = "bar-button quiet";
+historyButton.textContent = "History";
+document.getElementById("ai-buttons")?.appendChild(historyButton);
 
-  function ensureHistoryDialog() {
-    if (historyDialog) return historyDialog;
-    historyDialog = document.createElement("dialog");
-    historyDialog.className = "ai-dialog ai-history-dialog";
-    historyDialog.setAttribute("aria-labelledby", "mdHistoryTitle");
+let historyDialog = null;
+let historyList = null;
+let historyView = null;
+// The item open in the view: { text, retry } or null for the list.
+let viewing = null;
+// Each draw of the list or a view, so an older one still loading never
+// draws over a newer one.
+let historyDraw = 0;
+// The In progress card's line that says what the run is doing.
+let runningMeta = null;
 
-    const header = document.createElement("div");
-    header.className = "ai-dialog-head";
-    const title = document.createElement("h2");
-    title.id = "mdHistoryTitle";
-    title.textContent = "AI history";
-    const closeBtn = closeButton("Close");
-    closeBtn.addEventListener("click", () => historyDialog.close());
-    header.append(title, closeBtn);
+function ensureHistoryDialog() {
+  if (historyDialog) return historyDialog;
+  historyDialog = document.createElement("dialog");
+  historyDialog.className = "ai-dialog ai-history-dialog";
+  historyDialog.setAttribute("aria-labelledby", "mdHistoryTitle");
 
-    const listEl = document.createElement("div");
-    listEl.id = "mdHistoryList";
-    listEl.className = "ai-history-list";
+  const header = document.createElement("div");
+  header.className = "ai-dialog-head";
+  const title = document.createElement("h2");
+  title.id = "mdHistoryTitle";
+  title.textContent = "AI history";
+  const closeBtn = closeButton("Close");
+  closeBtn.addEventListener("click", () => historyDialog.close());
+  header.append(title, closeBtn);
 
-    historyDialog.append(header, listEl);
-    closeOnBackdrop(historyDialog);
-    document.body.appendChild(historyDialog);
-    return historyDialog;
+  historyList = document.createElement("div");
+  historyList.id = "mdHistoryList";
+  historyList.className = "ai-history-list";
+
+  historyView = document.createElement("div");
+  historyView.id = "mdHistoryView";
+  historyView.className = "ai-history-view";
+  historyView.hidden = true;
+  historyView.append(
+    historyElement("button", "ai-text-button ai-history-back", "All history"),
+    historyElement("p", "ai-history-when"),
+    historyElement("h3", "", "Prompt"),
+    historyElement("p", "ai-history-view-prompt"),
+    historyElement("h3", "ai-history-text-label"),
+    historyElement("div", "ai-history-view-text"),
+    historyElement("p", "ai-history-hint")
+  );
+  historyView.querySelector(".ai-history-view-text").tabIndex = 0;
+  const viewActions = historyElement("div", "ai-history-view-actions");
+  viewActions.append(
+    historyElement("button", "bar-button primary ai-history-use", "Use this"),
+    historyElement("button", "bar-button ai-history-copy", "Copy"),
+    historyElement("button", "bar-button quiet ai-history-current", "Back to current")
+  );
+  historyView.append(viewActions);
+  historyView.querySelector(".ai-history-back").addEventListener("click", () => renderHistory());
+  historyView.querySelector(".ai-history-current").addEventListener("click", backToCurrent);
+  historyView.querySelector(".ai-history-use").addEventListener("click", () => {
+    if (!viewing) return;
+    if (viewing.retry) retryFromHistory(viewing.retry);
+    else useFromHistory(viewing.text);
+  });
+  const copy = historyView.querySelector(".ai-history-copy");
+  copy.addEventListener("click", async () => {
+    const copied = await copyText(viewing?.text || "");
+    copy.textContent = copied ? "Copied" : "Could not copy";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  });
+
+  historyDialog.append(header, historyList, historyView);
+  closeOnBackdrop(historyDialog);
+  // Closed any way, it opens on the list next time. The event comes a
+  // moment later: not when it was opened again meanwhile.
+  historyDialog.addEventListener("close", () => {
+    if (historyDialog.open) return;
+    viewing = null;
+    runningMeta = null;
+  });
+  document.body.appendChild(historyDialog);
+  return historyDialog;
+}
+
+// A part of the History view, its words as text.
+function historyElement(tag, className, text = "") {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (tag === "button") node.type = "button";
+  if (text) node.textContent = text;
+  return node;
+}
+
+function historyMessage(...parts) {
+  const msg = document.createElement("p");
+  msg.className = "ai-dialog-empty";
+  msg.append(...parts);
+  return msg;
+}
+
+function historyCard(promptText, meta, onOpen, { onDelete = null, extra = null, badge = "" } = {}) {
+  const card = document.createElement("div");
+  card.className = "ai-history-item";
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  const titleDiv = document.createElement("div");
+  titleDiv.className = "ai-history-prompt";
+  if (badge) {
+    const mark = document.createElement("span");
+    mark.className = "ai-history-badge";
+    mark.textContent = badge;
+    titleDiv.append(mark, " ");
   }
-
-  function historyMessage(...parts) {
-    const msg = document.createElement("p");
-    msg.className = "ai-dialog-empty";
-    msg.append(...parts);
-    return msg;
-  }
-
-  function historyCard(promptText, meta, onOpen, onDelete, extra = null) {
-    const card = document.createElement("div");
-    card.className = "ai-history-item";
-    card.tabIndex = 0;
-    card.setAttribute("role", "button");
-    const titleDiv = document.createElement("div");
-    titleDiv.className = "ai-history-prompt";
-    titleDiv.textContent = promptText.slice(0, 100).replace(/\n/g, " ");
-    const metaDiv = document.createElement("div");
-    metaDiv.className = "ai-history-time";
-    metaDiv.textContent = meta;
-    card.addEventListener("click", (ev) => {
-      if (ev.target.closest(".history-del-btn, .ai-text-button")) return;
-      onOpen();
-    });
-    card.addEventListener("keydown", (ev) => {
-      if (ev.target !== card || (ev.key !== "Enter" && ev.key !== " ")) return;
-      ev.preventDefault();
-      onOpen();
-    });
+  titleDiv.append(promptLine(promptText));
+  const metaDiv = document.createElement("div");
+  metaDiv.className = "ai-history-time";
+  metaDiv.textContent = meta;
+  card.addEventListener("click", (ev) => {
+    if (ev.target.closest(".history-del-btn, .ai-text-button")) return;
+    onOpen();
+  });
+  card.addEventListener("keydown", (ev) => {
+    if (ev.target !== card || (ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    onOpen();
+  });
+  const cardInfo = document.createElement("div");
+  cardInfo.className = "ai-history-text";
+  cardInfo.append(titleDiv, metaDiv);
+  if (extra) cardInfo.append(extra);
+  card.append(cardInfo);
+  if (onDelete) {
     const delBtn = closeButton("Delete", "ai-dialog-close history-del-btn");
     delBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       onDelete(card);
     });
-    const cardInfo = document.createElement("div");
-    cardInfo.className = "ai-history-text";
-    cardInfo.append(titleDiv, metaDiv);
-    if (extra) cardInfo.append(extra);
-    card.append(cardInfo, delBtn);
+    card.append(delBtn);
+  }
+  return card;
+}
+
+function dropCard(card) {
+  card.remove();
+  if (!historyList.querySelector(".ai-history-item")) historyList.replaceChildren(historyMessage("No history yet."));
+}
+
+function cardFor(row) {
+  if (row.kind === "running") {
+    const card = historyCard(row.prompt, row.status || "Starting…", backToCurrent, { badge: "In progress" });
+    card.classList.add("running");
+    runningMeta = card.querySelector(".ai-history-time");
     return card;
   }
-
-  // Runs that stopped before their end, this note's only: never in AI
-  // memory, kept here with what they got to.
-  function stoppedCards(dlg, listEl) {
-    const stopped = jobs ? jobs.list().stopped : [];
-    return stopped.map((stoppedJob) => {
-      const prompt = combinePrompts(stoppedJob.prompts);
-      const retryButton = document.createElement("button");
-      retryButton.type = "button";
-      retryButton.className = "ai-text-button";
-      retryButton.textContent = "Retry";
-      retryButton.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        dlg.close();
-        setPanelOpen(true);
-        retryStopped(stoppedJob);
-      });
-      const actions = document.createElement("div");
-      actions.className = "ai-history-actions";
-      actions.append(retryButton);
-      return historyCard(
-        prompt,
-        `${stoppedText(stoppedJob)} ${capitalized(relTime(stoppedJob.endedAt || stoppedJob.ts))}`,
-        () => {
-          dlg.close();
-          setPanelOpen(true);
-          showStopped(stoppedJob);
-        },
-        (card) => {
-          jobs?.drop(stoppedJob.id);
-          card.remove();
-          if (!listEl.querySelector(".ai-history-item")) listEl.replaceChildren(historyMessage("No history yet."));
-        },
-        actions
-      );
+  if (row.kind === "stopped") {
+    const stoppedJob = row.job;
+    // Runs that stopped before their end, this note's only: never in AI
+    // memory, kept here with what they got to.
+    const retryButton = document.createElement("button");
+    retryButton.type = "button";
+    retryButton.className = "ai-text-button";
+    retryButton.textContent = "Retry";
+    retryButton.disabled = !!job;
+    if (job) retryButton.title = "Wait for the run going now to end";
+    retryButton.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      retryFromHistory(stoppedJob);
     });
-  }
-
-  historyBtn.addEventListener("click", async () => {
-    const dlg = ensureHistoryDialog();
-    const listEl = dlg.querySelector("#mdHistoryList");
-    listEl.replaceChildren(historyMessage("Loading…"));
-    dlg.showModal();
-
-    const stopped = stoppedCards(dlg, listEl);
-    const enabled = await memoryEnabled();
-
-    if (!enabled) {
-      listEl.replaceChildren(...stopped, historyMessage("Memory is off. Turn it on in ", settingsLink(), " to keep a history."));
-      return;
-    }
-
-    let entries;
-    try { entries = await window.llmMemory.list({ appId: APP_ID, limit: 200 }); }
-    catch { entries = []; }
-    const userEntries = entries.filter(e => e.role === "user").reverse();
-
-    if (!userEntries.length && !stopped.length) {
-      listEl.replaceChildren(historyMessage("No history yet."));
-      return;
-    }
-
-    listEl.replaceChildren(...stopped);
-    for (const entry of userEntries) {
-      listEl.appendChild(historyCard(
-        entry.content,
-        relTime(entry.ts),
-        async () => {
-          let sessionEntries;
-          try { sessionEntries = await window.llmMemory.list({ sessionId: entry.sessionId }); }
-          catch { sessionEntries = []; }
-          const assistant = sessionEntries.find(e => e.role === "assistant");
-          markdownInput.value = assistant?.content || entry.content;
-          renderPreview();
-          scheduleSend();
-          scheduleDraftSave();
-          dlg.close();
-          setPanelOpen(true);
+    const actions = document.createElement("div");
+    actions.className = "ai-history-actions";
+    actions.append(retryButton);
+    return historyCard(
+      combinePrompts(stoppedJob.prompts),
+      `${stoppedText(stoppedJob)} ${capitalized(relTime(stoppedJob.endedAt || stoppedJob.ts))}`,
+      () => showStoppedView(stoppedJob),
+      {
+        onDelete: (card) => {
+          jobs?.drop(stoppedJob.id);
+          dropCard(card);
         },
-        async (card) => {
-          if (!window.llmMemory) return;
-          try { await window.llmMemory.clear({ sessionId: entry.sessionId }); } catch {}
-          card.remove();
-          if (!listEl.querySelector(".ai-history-item")) listEl.replaceChildren(historyMessage("No history yet."));
-        }
-      ));
+        extra: actions
+      }
+    );
+  }
+  const entry = row.entry;
+  return historyCard(entry.content, relTime(entry.ts), () => showMemoryView(entry), {
+    onDelete: async (card) => {
+      if (!window.llmMemory) return;
+      try { await window.llmMemory.clear({ sessionId: entry.sessionId }); } catch {}
+      dropCard(card);
     }
   });
+}
+
+// The list as it is now: the run going, the stopped ones, then memory.
+async function renderHistory({ loading = false } = {}) {
+  const draw = ++historyDraw;
+  viewing = null;
+  historyView.hidden = true;
+  historyList.hidden = false;
+  if (loading) historyList.replaceChildren(historyMessage("Loading…"));
+  const enabled = await memoryEnabled();
+  let entries = [];
+  if (enabled) {
+    try { entries = await window.llmMemory.list({ appId: APP_ID, limit: 200 }); }
+    catch { entries = []; }
+  }
+  if (draw !== historyDraw || !historyDialog.open) return;
+  runningMeta = null;
+  const rows = historyRows({
+    running: job ? { prompt: combinePrompts(job.prompts), status: job.status } : null,
+    stopped: jobs ? jobs.list().stopped : [],
+    entries
+  });
+  const cards = rows.map(cardFor);
+  if (!enabled) cards.push(historyMessage("Memory is off. Turn it on in ", settingsLink(), " to keep a history."));
+  else if (!rows.length) cards.push(historyMessage("No history yet."));
+  historyList.replaceChildren(...cards);
+}
+
+// One item, beside the note: its prompt and what it made, to read, copy,
+// or put into the note.
+function showView({ when, prompt, label, text, retry = null }) {
+  historyDraw++;
+  runningMeta = null;
+  viewing = { text, retry };
+  historyView.querySelector(".ai-history-when").textContent = when;
+  historyView.querySelector(".ai-history-view-prompt").textContent = prompt;
+  historyView.querySelector(".ai-history-text-label").textContent = label;
+  const box = historyView.querySelector(".ai-history-view-text");
+  box.textContent = text || "Nothing was written.";
+  box.scrollTop = 0;
+  historyView.querySelector(".ai-history-use").textContent = retry ? "Retry" : "Use this";
+  refreshView();
+  historyList.hidden = true;
+  historyView.hidden = false;
+  historyView.querySelector(".ai-history-back").focus({ preventScroll: true });
+}
+
+// Use this, or Retry, as the note and the run are now.
+function refreshView() {
+  if (!viewing || !historyView) return;
+  const use = historyView.querySelector(".ai-history-use");
+  const hint = historyView.querySelector(".ai-history-hint");
+  let blocked = "";
+  if (viewing.retry) {
+    blocked = job ? "running" : "";
+    hint.textContent = blocked
+      ? "A run is going. Retry works once it ends, or after Stop."
+      : "Retry runs this prompt again, on the note as it is now.";
+  } else {
+    blocked = useBlocked({ text: viewing.text, running: !!job, readOnly: markdownInput.readOnly });
+    hint.textContent = {
+      empty: "This run left no text to use.",
+      running: "A run is going. Use this works once it ends, or after Stop.",
+      away: "The host is away, so the note cannot change right now."
+    }[blocked] || (markdownInput.value.trim()
+      ? "Use this puts it in place of what the note has now. Undo brings that back."
+      : "Use this puts it into the note.");
+  }
+  use.disabled = !!blocked;
+}
+
+async function showMemoryView(entry) {
+  const draw = ++historyDraw;
+  let sessionEntries;
+  try { sessionEntries = await window.llmMemory.list({ sessionId: entry.sessionId }); }
+  catch { sessionEntries = []; }
+  if (draw !== historyDraw || !historyDialog.open) return;
+  showView({ when: `From History, ${relTime(entry.ts)}`, prompt: entry.content, label: "What it made", text: resultOf(sessionEntries) });
+}
+
+function showStoppedView(stoppedJob) {
+  showView({
+    when: `${stoppedText(stoppedJob)} ${capitalized(relTime(stoppedJob.endedAt || stoppedJob.ts))}`,
+    prompt: combinePrompts(stoppedJob.prompts),
+    label: "What it wrote before it stopped",
+    text: stoppedJob.partial || "",
+    retry: stoppedJob
+  });
+}
+
+historyButton.addEventListener("click", () => {
+  ensureHistoryDialog().showModal();
+  renderHistory({ loading: true });
+});
+
+// Out of History, to the note and the panel as they are, the run too.
+function backToCurrent() {
+  if (historyDialog?.open) historyDialog.close();
+  setPanelOpen(true);
+}
+
+// What History shows follows the run: it starts, it ends, it is saved.
+function historyChanged() {
+  if (!historyDialog?.open) return;
+  if (viewing) refreshView();
+  else renderHistory();
+}
+
+// The In progress card says what the status says.
+function historyStatus(current) {
+  if (runningMeta && job === current) runningMeta.textContent = current.status;
+}
+
+// An item put into the note, in place of what it had, as one change: peers
+// get it, and Undo, or Cmd+Z in the note, takes it back.
+function useFromHistory(text) {
+  if (useBlocked({ text, running: !!job, readOnly: markdownInput.readOnly })) return refreshView();
+  const before = markdownInput.value;
+  replaceNote(text);
+  last = null;
+  backToCurrent();
+  hideAnswer();
+  setStatus("Put in from History.", "done");
+  offerUndo(before, markdownInput.value);
+}
+
+function retryFromHistory(stoppedJob) {
+  if (job) return refreshView();
+  backToCurrent();
+  retryStopped(stoppedJob);
 }
 
 function genSessionId() {
@@ -604,8 +772,8 @@ async function copyText(text) {
 }
 
 // The run going on: { controller, prompts, source, undoTo, model, writing,
-// next, cleared, left }. writing turns true with the first words of the
-// answer.
+// next, cleared, left, status }. writing turns true with the first words of
+// the answer; status is what the status line says of it, History too.
 let job = null;
 // Prompts sent while the model was writing, for the run after this one.
 let waiting = [];
@@ -626,6 +794,9 @@ function setBusy(busy) {
   // Seen on the bar too, with the panel closed.
   toggleAiButton.classList.toggle("busy", busy);
   showSendButton();
+  // History shows a run as it starts; once it ends, when its record is
+  // kept (run).
+  if (busy) historyChanged();
 }
 
 // Send shows while a run goes on and the box has a prompt in it.
@@ -843,7 +1014,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   const controller = new AbortController();
   const store = jobs;
   const jobId = newJobId();
-  const current = { controller, prompts, source, undoTo, model: undefined, writing: false, next: null, cleared: false, left: false };
+  const current = { controller, prompts, source, undoTo, model: undefined, writing: false, next: null, cleared: false, left: false, status: "" };
   job = current;
   last = null;
   hideAnswer();
@@ -869,7 +1040,9 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   current.showWorking = () => {
     if (job !== current) return;
     const notice = current.notice && !current.writing ? current.notice + " " : "";
-    setStatus(`${notice}${wait || verb}…${where ? " · " + where : ""}${inUse ? " · " + inUse : ""}${waitingText()}`, "busy");
+    current.status = `${notice}${wait || verb}…${where ? " · " + where : ""}${inUse ? " · " + inUse : ""}${waitingText()}`;
+    setStatus(current.status, "busy");
+    historyStatus(current);
   };
   current.showWorking();
 
@@ -1032,6 +1205,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   if (next || current.cleared) {
     store?.end(jobId, "replaced");
     if (next) run(next, { source, undoTo });
+    else historyChanged();
     return;
   }
 
@@ -1144,6 +1318,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     }
   }
 
+  // Saved to AI memory by now: History lists it as any other.
+  historyChanged();
   // What was sent while it wrote runs now, on the note as it is.
   if (!job && waiting.length) run(waiting.splice(0));
 }
@@ -1260,6 +1436,8 @@ function enterNote(key) {
     job.next = null;
     job.controller.abort();
   }
+  // History belongs to the note left.
+  if (historyDialog?.open) historyDialog.close();
   waiting = [];
   if (restored && restored.key !== key && aiPromptBox.value === restored.text) takePrompt();
   restored = null;
