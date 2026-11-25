@@ -79,7 +79,7 @@ function setPanelOpen(open) {
 }
 
 toggleAiButton.addEventListener("click", () => setPanelOpen(aiContainer.classList.contains("hidden")));
-// AI turned off in PeerSky's Settings: Create with AI is hidden (styles.css),
+// AI turned off in PeerSky's Settings: Local AI is hidden (styles.css),
 // and what was open of it closes. PeerSky stops a run that was going.
 document.addEventListener("peersky-ai-change", () => {
   if (document.documentElement.dataset.peerskyAi !== "off") return;

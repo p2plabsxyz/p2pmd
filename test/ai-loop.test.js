@@ -1,5 +1,5 @@
 // A small model wrote a line of the same emoji into a note until it ran out
-// of words. Create with AI now stops it as soon as the answer repeats itself.
+// of words. Local AI now stops it as soon as the answer repeats itself.
 // ai-loop.js is the same file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

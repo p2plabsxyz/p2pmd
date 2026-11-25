@@ -1,6 +1,6 @@
 // AI turned off in PeerSky's Settings: PeerSky marks its own pages
 // data-peersky-ai="off" and tells them with a peersky-ai-change event.
-// Create with AI is then not there at all, and what was open of it closes.
+// Local AI is then not there at all, and what was open of it closes.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -9,7 +9,7 @@ const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
 const generator = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
 
 describe("with AI off in PeerSky", () => {
-  it("hides the Create with AI button, its panel and its logs", () => {
+  it("hides the Local AI button, its panel and its logs", () => {
     assert.match(css, /html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog \{\n\s+display: none !important;\n\}/);
   });
 

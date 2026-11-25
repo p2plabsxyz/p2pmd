@@ -1,4 +1,4 @@
-// How Create with AI reads an answer and takes prompts sent while it runs.
+// How Local AI reads an answer and takes prompts sent while it runs.
 // ai-run.js is the same file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

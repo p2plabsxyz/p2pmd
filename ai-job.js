@@ -1,4 +1,4 @@
-// What Create with AI keeps of a run while it goes, so a reload in the middle
+// What Local AI keeps of a run while it goes, so a reload in the middle
 // of one loses nothing: the prompt, the model, the steps done and the words
 // so far. P2PMD and PeerPad have the same file, so keep the two alike.
 //

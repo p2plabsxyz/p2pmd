@@ -1,4 +1,4 @@
-// A note or page Create with AI made with AI memory as context keeps which
+// A note or page Local AI made with AI memory as context keeps which
 // memory it had, and says so quietly when newer entries are about it.
 // ai-memory.js is the same file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";

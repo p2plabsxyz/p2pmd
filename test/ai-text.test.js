@@ -1,4 +1,4 @@
-// Create with AI reads what a prompt asks for and what a model streams back.
+// Local AI reads what a prompt asks for and what a model streams back.
 // A question about the note was taken as an edit whenever it named a list or
 // a title, and the answer replaced the note.
 import { describe, it } from "node:test";
@@ -69,7 +69,7 @@ describe("an error from the model", () => {
   });
 });
 
-describe("the Create with AI panel", () => {
+describe("the Local AI panel", () => {
   it("puts what a model says in as text, and opens the logs only from Logs", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
     assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML/);

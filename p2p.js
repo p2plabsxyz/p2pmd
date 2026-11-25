@@ -108,7 +108,7 @@ let privateHyperdriveUrl = null;
 let draftDriveUrl = null;
 let lastDraftPayload = null;
 let justCreatedRoom = false;
-// While Create with AI writes into the note, the words show as they come but
+// While Local AI writes into the note, the words show as they come but
 // the note itself is still the text it had: { text, shown }. Nothing of the
 // half-written answer is sent to peers or saved, and the person cannot type
 // into it. Anything else that changes the note ends it.
@@ -2525,7 +2525,7 @@ function updateRoomStatus({ key, localUrl }) {
 }
 
 // The note open now, as its canonical key, for what keeps things per note
-// (Create with AI's runs and memory). "" on the start screen.
+// (Local AI's runs and memory). "" on the start screen.
 export function currentNoteKey() {
   return currentRoomKey ? canonicalNoteKey(currentRoomKey) || currentRoomKey : "";
 }
@@ -2548,7 +2548,7 @@ function canEdit() {
   return !currentRoomUrl || currentRole === "host" || (hostReachable && seededFromHost);
 }
 
-// Whether Create with AI still holds the note. A note that shows anything
+// Whether Local AI still holds the note. A note that shows anything
 // but its words was changed by something else: a peer, a fetch, Clear.
 // That is the note now, and the hold ends.
 function aiHoldsNote() {
@@ -2559,7 +2559,7 @@ function aiHoldsNote() {
   return false;
 }
 
-// The note as it is to peers and drafts: what it held before Create with AI
+// The note as it is to peers and drafts: what it held before Local AI
 // began, while its words are still coming.
 function noteText() {
   return aiHoldsNote() ? aiWriting.text : markdownInput.value || "";
@@ -2579,7 +2579,7 @@ export function showAiText(text) {
 }
 
 // The note back as it was, unless something else changed it meanwhile.
-// Says which: kept is false when the note is not Create with AI's to put
+// Says which: kept is false when the note is not Local AI's to put
 // back.
 export function endAiWriting() {
   const held = aiHoldsNote() ? aiWriting : null;
@@ -5091,7 +5091,7 @@ async function uploadMediaToHyperdrive(file) {
 }
 
 markdownInput.addEventListener("drop", async (e) => {
-  // Read only while the host is away or Create with AI writes: a picture
+  // Read only while the host is away or Local AI writes: a picture
   // dropped then would go in around text that is not the note's.
   if (markdownInput.readOnly) {
     if (e.dataTransfer?.files?.length) e.preventDefault();

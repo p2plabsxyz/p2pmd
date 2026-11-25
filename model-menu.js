@@ -1,4 +1,4 @@
-// The model menu under Create with AI's prompt: Automatic, or one of the
+// The model menu under Local AI's prompt: Automatic, or one of the
 // person's models, kept for this app alone. P2PMD and PeerPad have the same
 // file, so keep the two alike.
 //

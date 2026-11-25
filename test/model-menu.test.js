@@ -1,4 +1,4 @@
-// The model menu under Create with AI's prompt. model-menu.js is the same
+// The model menu under Local AI's prompt. model-menu.js is the same
 // file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

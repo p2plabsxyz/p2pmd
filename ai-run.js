@@ -1,4 +1,4 @@
-// How Create with AI reads a model's answer, and what a prompt sent while one
+// How Local AI reads a model's answer, and what a prompt sent while one
 // runs does. P2PMD and PeerPad have the same file, so keep the two alike.
 
 // How long a run waits for the next piece of an answer before it gives up:

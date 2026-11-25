@@ -22,7 +22,7 @@ P2P Markdown is a real-time, peer-to-peer collaborative markdown editor built in
 - Presentation slides mode with speaker notes and navigation
 - Drag-and-drop image upload to IPFS (auto-compressed, inserted as markdown)
 - Draft storage using local Hyperdrive
-- Create with AI: a note written, edited or asked about by your own models, its words coming into the note as the model writes them (see below)
+- Local AI: a note written, edited or asked about by your own models, its words coming into the note as the model writes them (see below)
 - Offline KaTeX math rendering for inline (`$...$`) and block (`$$...$$`) LaTeX notation
 - Scientific writing templates (Research Paper with IEEE two-column preview/export, Technical Documentation)
 - Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples))
@@ -58,9 +58,9 @@ Your opening content
 - Export/publish as interactive HTML slides
 - Footer with p2pmd and PeerSky branding
 
-### Create with AI
+### Local AI
 
-**Create with AI** under the note writes a new note into an empty one, edits the note, or answers a question about it below the prompt.
+**Local AI** under the note writes a new note into an empty one, edits the note, or answers a question about it below the prompt.
 
 - A new note comes into the note as the model writes it, and the preview follows. The note is read only meanwhile, and nothing of a half-written answer goes to peers or into the draft. If a peer changes the note while it writes, the rest comes in below the prompt instead, with Copy and Insert.
 - An edit touches only what it changes. PeerSky works out which part the instruction is about, without a model: the text you selected a moment ago, or the section the instruction names ("fix the typo in the Plan section", "add a row to the table"). The model gets that part alone and writes it again, and only the lines and words that differ go into the note, one change at a time, with a caret named **AI** shown where each one lands. The rest of the note is never written again, the note stays yours to write in meanwhile, and what someone else in the room changed during the run stays. When nothing says where ("fix all typos"), the model gets the whole note, and still only what differs goes in. An answer that wrote past its part, or whose place in the note is gone, is shown below the prompt instead.

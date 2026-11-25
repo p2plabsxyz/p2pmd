@@ -20,7 +20,7 @@ const between = (start, end) => {
 describe("a guest whose host is away", () => {
   it("writes only while the host is there and its copy has loaded", () => {
     assert.match(app, /function canEdit\(\) \{\s*return !currentRoomUrl \|\| currentRole === "host" \|\| \(hostReachable && seededFromHost\);/);
-    // Read only too while Create with AI writes into it.
+    // Read only too while Local AI writes into it.
     assert.match(app, /markdownInput\.readOnly = !editable \|\| !!aiWriting;/);
     // Typing, the toolbar, templates, AI and fetched text all go through here.
     assert.match(between("export function scheduleSend()", "// Current CRDT text"), /if \(!canEdit\(\)\) \{[\s\S]*?markdownInput\.value = kept;/);

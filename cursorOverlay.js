@@ -68,7 +68,7 @@ export function updateCursorOverlay(peers) {
 
 export function setLocalColor(color) {}
 
-/* Where Create with AI is writing, drawn like a peer's caret, named "AI".
+/* Where Local AI is writing, drawn like a peer's caret, named "AI".
    Null takes it away. On this device only: peers get the edit itself. */
 const AI_CURSOR_COLOR = "#8b5cf6";
 let _aiCursorOffset = null;

@@ -1,4 +1,4 @@
-// AI memory in Create with AI: the recent entries a run gets as context, and
+// AI memory in Local AI: the recent entries a run gets as context, and
 // whether newer ones say something about a note or page an earlier run made.
 // P2PMD and PeerPad have the same file, so keep the two alike.
 //

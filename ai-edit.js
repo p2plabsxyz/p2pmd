@@ -1,4 +1,4 @@
-// An edit to a note by Create with AI, kept to the part it is about. The
+// An edit to a note by Local AI, kept to the part it is about. The
 // model used to write the whole note again for any edit, and every line of
 // it streamed back in. Now:
 //

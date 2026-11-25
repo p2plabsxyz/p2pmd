@@ -1,4 +1,4 @@
-// A reload in the middle of Create with AI lost the prompt, and the run never
+// A reload in the middle of Local AI lost the prompt, and the run never
 // reached History, as it had not finished. ai-job.js keeps the run as it
 // goes. ai-job.js is the same file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";

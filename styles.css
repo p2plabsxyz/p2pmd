@@ -1882,7 +1882,7 @@ main {
   max-width: 46ch;
 }
 
-/* The bar under the note: publishing on the left, Create with AI in the
+/* The bar under the note: publishing on the left, Local AI in the
    middle, fetching on the right. It keeps to the bottom of the window but
    takes room of its own, so a taller bar (the AI panel open, a narrow
    window) never covers the end of the note. */
@@ -1913,7 +1913,7 @@ main {
   gap: 6px;
 }
 
-/* The two sides share what the middle leaves, so Create with AI sits in the
+/* The two sides share what the middle leaves, so Local AI sits in the
    middle, and each wraps onto a line of its own before it squeezes. */
 .publish-controls,
 #fetchContainer {
@@ -1926,7 +1926,7 @@ main {
 }
 
 /* AI turned off in PeerSky's Settings: PeerSky marks its own pages
-   data-peersky-ai="off", and Create with AI is not there at all. */
+   data-peersky-ai="off", and Local AI is not there at all. */
 html[data-peersky-ai="off"] #ai-toggle-container,
 html[data-peersky-ai="off"] #ai-container,
 html[data-peersky-ai="off"] #aiLogDialog {

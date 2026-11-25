@@ -1,4 +1,4 @@
-// The text side of Create with AI, apart from the page so it can be tested
+// The text side of Local AI, apart from the page so it can be tested
 // without one: what a prompt asks for, what a streamed answer says, and what
 // an error tells a person.
 

@@ -1,5 +1,5 @@
 // A small model can get stuck: the same few characters, or the same line,
-// again and again until it runs out of words. Create with AI stops a run as
+// again and again until it runs out of words. Local AI stops a run as
 // soon as the end of its answer does that, and keeps the answer up to the
 // first copy. P2PMD and PeerPad have the same file, so keep the two alike.
 
