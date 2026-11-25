@@ -537,10 +537,14 @@ const ieeePaperCSS = `
     margin: 0 0 0.12in;
     overflow: hidden;
   }
+  /* A paper's column is narrow. A note's room for a date in every cell made
+     a table of ten columns run over the next column, so a paper's cells
+     take only the width of their longest word. */
   body.ieee-paper th,
   body.ieee-paper td {
     border: 1px solid #9ca3af;
-    padding: 3px 6px;
+    min-width: 0;
+    padding: 2px 4px;
     text-align: left;
   }
   body.ieee-paper th {

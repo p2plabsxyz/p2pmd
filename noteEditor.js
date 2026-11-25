@@ -815,32 +815,66 @@ function createIeeePreviewPage(frontmatterNode = null) {
   return { page, inner, columns };
 }
 
-function cloneAttributes(fromEl, toEl) {
-  Array.from(fromEl.attributes).forEach((attr) => {
-    toEl.setAttribute(attr.name, attr.value);
-  });
+// Math and code read wrong in halves, so a page break never goes inside them.
+const IEEE_WHOLE_INLINE = ".katex, .katex-display, code, kbd, samp";
+// A picture moves with the caption written under it.
+const IEEE_PICTURES = "img, picture, video, iframe, object, embed";
+
+// Where a paragraph can break between pages: each run of spaces outside math
+// and code, with text before and after it.
+function paragraphBreaks(paragraphNode) {
+  const text = paragraphNode.textContent || "";
+  const firstText = text.search(/\S/);
+  const lastText = text.search(/\S\s*$/);
+  if (firstText < 0) return [];
+
+  const breaks = [];
+  const walker = document.createTreeWalker(paragraphNode, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.parentElement?.closest(IEEE_WHOLE_INLINE)) {
+      for (const space of node.data.matchAll(/\s+/g)) {
+        const start = offset + space.index;
+        const end = start + space[0].length;
+        if (start > firstText && end <= lastText) {
+          breaks.push({ node, start: space.index, end: space.index + space[0].length });
+        }
+      }
+    }
+    offset += node.data.length;
+  }
+  return breaks;
+}
+
+// The paragraph from one break to the next (or its start or end), with its
+// links, bold, math and the rest as they were. The words alone lost them.
+function paragraphPart(paragraphNode, from, to) {
+  const range = document.createRange();
+  if (from) range.setStart(from.node, from.end);
+  else range.setStart(paragraphNode, 0);
+  if (to) range.setEnd(to.node, to.start);
+  else range.setEnd(paragraphNode, paragraphNode.childNodes.length);
+  const part = paragraphNode.cloneNode(false);
+  part.appendChild(range.cloneContents());
+  return part;
 }
 
 function splitParagraphNodeToFit(pageInnerEl, columnsEl, paragraphNode) {
   if (!paragraphNode || paragraphNode.nodeType !== Node.ELEMENT_NODE || paragraphNode.tagName !== "P") {
     return null;
   }
+  if (paragraphNode.querySelector(IEEE_PICTURES)) return null;
 
-  const text = (paragraphNode.textContent || "").trim();
-  if (!text) return null;
+  const breaks = paragraphBreaks(paragraphNode);
+  if (breaks.length === 0) return null;
 
-  const words = text.split(/\s+/).filter(Boolean);
-  if (words.length < 2) return null;
-
-  let low = 1;
-  let high = words.length - 1;
-  let best = 0;
+  let low = 0;
+  let high = breaks.length - 1;
+  let best = -1;
 
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    const probe = document.createElement("p");
-    cloneAttributes(paragraphNode, probe);
-    probe.textContent = words.slice(0, mid).join(" ");
+    const probe = paragraphPart(paragraphNode, null, breaks[mid]);
 
     columnsEl.appendChild(probe);
     const fits = !hasPageOverflow(pageInnerEl, columnsEl, probe);
@@ -854,17 +888,12 @@ function splitParagraphNodeToFit(pageInnerEl, columnsEl, paragraphNode) {
     }
   }
 
-  if (best <= 0 || best >= words.length) return null;
+  if (best < 0) return null;
 
-  const fitNode = document.createElement("p");
-  cloneAttributes(paragraphNode, fitNode);
-  fitNode.textContent = words.slice(0, best).join(" ");
-
-  const remainingNode = document.createElement("p");
-  cloneAttributes(paragraphNode, remainingNode);
-  remainingNode.textContent = words.slice(best).join(" ");
-
-  return { fitNode, remainingNode };
+  return {
+    fitNode: paragraphPart(paragraphNode, null, breaks[best]),
+    remainingNode: paragraphPart(paragraphNode, breaks[best], null)
+  };
 }
 
 function hasPageOverflow(pageInnerEl, columnsEl, appendedNode) {

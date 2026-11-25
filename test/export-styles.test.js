@@ -36,4 +36,12 @@ describe("Export PDF", () => {
     assert.match(app, /body\.ieee-paper \.ieee-columns > div > h2:first-child \{\s+font-size: 1\.17em;/);
     assert.match(styles, /#markdownPreview\.markdown-preview--ieee \.ieee-columns > div > h2:first-child \{\s+font-size: 1\.17em;/);
   });
+
+  // A table of ten columns in a paper ran over the next column's text: every
+  // cell kept a note's room for a date.
+  it("keeps a paper's table to its column", () => {
+    const start = app.indexOf("const ieeePaperCSS = `");
+    const paperCSS = app.slice(start, app.indexOf("`;", start));
+    assert.match(paperCSS, /body\.ieee-paper th,\s+body\.ieee-paper td \{[^}]*min-width: 0;[^}]*padding: 2px 4px;/);
+  });
 });
