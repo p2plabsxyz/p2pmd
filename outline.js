@@ -126,3 +126,13 @@ export function matchShown(headings, index, shown) {
   }
   return -1;
 }
+
+// Which side the heading being read is taken from: the one the person
+// scrolled last. In Split the preview follows the editor, but scrolling the
+// preview by hand leaves the editor where it was, so the outline stayed on
+// the editor's heading. Only the shown side counts in Edit and Preview.
+export function paneToFollow(view, scrolled) {
+  if (view === "edit") return "editor";
+  if (view === "preview") return "preview";
+  return scrolled === "preview" ? "preview" : "editor";
+}

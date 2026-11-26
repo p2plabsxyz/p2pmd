@@ -3,9 +3,9 @@
 // headings beside them (outline.js, #33). All of it is this device's own:
 // nothing here goes to the room, so editing together is as it was.
 import { markdownInput, markdownPreview, slidesPreview, viewSlidesButton } from "./common.js";
-import { editorTopLineNumber, editorOffsetTop, previewNodeForLine } from "./noteEditor.js";
+import { editorTopLineNumber, editorOffsetTop, previewNodeForLine, previewMovedByApp } from "./noteEditor.js";
 import { showSlideAtCaret } from "./p2p.js";
-import { headingsOf, outlineTree, currentHeading, outlineShape, matchShown } from "./outline.js";
+import { headingsOf, outlineTree, currentHeading, outlineShape, matchShown, paneToFollow } from "./outline.js";
 import {
   VIEWS,
   readView,
@@ -148,6 +148,8 @@ let current = -1;
 // Which of the preview's headings each outline one is, while the preview is
 // pages or slides (null: not worked out since the last change).
 let shownMap = null;
+// The side scrolled last, editor or preview: the outline follows it.
+let scrolled = "editor";
 
 function isNarrow() {
   return narrowQuery.matches;
@@ -306,11 +308,12 @@ function setCurrent(index) {
   else if (at.bottom > box.bottom) outlineList.scrollTop += at.bottom - box.bottom + 4;
 }
 
-// The heading being read: by the line at the top of the editor, or with the
-// preview alone, by the last heading that has scrolled up to its top.
+// The heading being read: by the line at the top of the editor, or when the
+// preview was scrolled last (or shows alone), by the last heading that has
+// scrolled up to the preview's top.
 function findCurrent() {
   if (!headings.length) return -1;
-  if (showsEditor()) {
+  if (paneToFollow(view, scrolled) === "editor") {
     const line = editorTopLineNumber();
     if (line !== null) return currentHeading(headings, line);
   }
@@ -337,9 +340,22 @@ function scheduleCurrent() {
   });
 }
 
-markdownInput.addEventListener("scroll", scheduleCurrent, { passive: true });
-markdownPreview.addEventListener("scroll", scheduleCurrent, { passive: true });
+markdownInput.addEventListener("scroll", () => {
+  scrolled = "editor";
+  scheduleCurrent();
+}, { passive: true });
+markdownPreview.addEventListener("scroll", () => {
+  // Not when the preview only followed the editor or kept its place.
+  if (!previewMovedByApp()) scrolled = "preview";
+  scheduleCurrent();
+}, { passive: true });
 document.addEventListener("p2pmd:rendered", refreshOutline);
+// A paper's pages come a while after the note is rendered: its headings were
+// looked for before they were there, so none was ever marked as read.
+document.addEventListener("p2pmd:pages", () => {
+  shownMap = null;
+  scheduleCurrent();
+});
 document.addEventListener("p2pmd:note", () => {
   if (drawerOpen) openOutline(false);
   refreshOutline();

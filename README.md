@@ -18,7 +18,7 @@ P2P Markdown is a real-time, peer-to-peer collaborative markdown editor built in
 - On `hyper://`, publish Public (anyone with the link) or Private (encrypted, so only your own linked devices can open it), as on the phone
 - Optional HTTPS sharing for IPFS-published content via `dweb.link` URL mapping
 - Edit, Split and Preview views, as in HackMD: the editor alone by default, side by side with a bar you drag (it stays where you leave it), or the preview alone
-- An outline beside the note: its #, ## and ### headings, nested, a click away in the editor and the preview, with the one you are reading marked. It follows every edit in the room, closes, and on a phone opens from its button
+- An outline beside the note: its #, ## and ### headings, nested, a click away in the editor and the preview, with the one you are reading marked in whichever of the two you scroll. It follows every edit in the room, closes, and on a phone opens from its button
 - Presentation slides mode with speaker notes and navigation
 - Drag-and-drop image upload to IPFS (auto-compressed, inserted as markdown)
 - Draft storage using local Hyperdrive

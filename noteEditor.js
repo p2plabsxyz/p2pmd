@@ -459,11 +459,25 @@ function blockEdgeInPreview(block, previewTop, edge) {
   return (edge === "bottom" ? rect.bottom : rect.top) - previewTop + markdownPreview.scrollTop;
 }
 
+/* Where the app itself last put the preview: following the editor, or
+   keeping its place while pages are swapped. The outline (layout.js) takes a
+   scroll anywhere else as the person's, and follows the preview from then. */
+let previewTopSetByApp = null;
+
+function setPreviewTop(top) {
+  markdownPreview.scrollTop = top;
+  previewTopSetByApp = markdownPreview.scrollTop;
+}
+
+export function previewMovedByApp() {
+  return previewTopSetByApp !== null && Math.abs(markdownPreview.scrollTop - previewTopSetByApp) < 1;
+}
+
 function syncPreviewProportionally() {
   const editorRange = markdownInput.scrollHeight - markdownInput.clientHeight;
   const previewRange = markdownPreview.scrollHeight - markdownPreview.clientHeight;
   if (editorRange <= 0 || previewRange <= 0) return;
-  markdownPreview.scrollTop = (markdownInput.scrollTop / editorRange) * previewRange;
+  setPreviewTop((markdownInput.scrollTop / editorRange) * previewRange);
 }
 
 function syncPreviewToEditor() {
@@ -511,7 +525,7 @@ function syncPreviewToEditor() {
     return;
   }
   const max = markdownPreview.scrollHeight - markdownPreview.clientHeight;
-  markdownPreview.scrollTop = Math.min(max, Math.max(0, target));
+  setPreviewTop(Math.min(max, Math.max(0, target)));
 }
 
 function isHeadingNode(node) {
@@ -1085,13 +1099,15 @@ async function repaginateIeeePreview(markdown) {
   // fit scale changes the page heights.
   const scrollTop = markdownPreview.scrollTop;
   markdownPreview.replaceChildren(stack);
-  markdownPreview.scrollTop = scrollTop;
+  setPreviewTop(scrollTop);
   previewNeedsFullRender = true;
+  // The headings are on the pages only now, well after "p2pmd:rendered".
+  document.dispatchEvent(new CustomEvent("p2pmd:pages"));
 
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (runToken !== ieeeRunToken) return;
     applyIeeePreviewViewportFit();
-    markdownPreview.scrollTop = scrollTop;
+    setPreviewTop(scrollTop);
   }));
 }
 

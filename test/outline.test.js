@@ -2,8 +2,12 @@
 // away, with the one being read marked.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
-import { headingsOf, outlineTree, currentHeading, outlineShape, matchShown, plainHeading } from "../outline.js";
+import { headingsOf, outlineTree, currentHeading, outlineShape, matchShown, plainHeading, paneToFollow } from "../outline.js";
+
+const layout = await readFile(new URL("../layout.js", import.meta.url), "utf8");
+const editor = await readFile(new URL("../noteEditor.js", import.meta.url), "utf8");
 
 const NOTE = [
   "# Fastest animals",            // 0
@@ -93,5 +97,30 @@ describe("the outline", () => {
     assert.equal(matchShown(headings, 3, shown), 3);
     assert.equal(matchShown(headings, 9, shown), -1);
     assert.equal(matchShown(headings, 3, ["Notes"]), -1);
+  });
+});
+
+// "For the editor it works but for the preview it doesn't": in Split the
+// outline went by the editor's top line, so scrolling the preview by hand
+// moved nothing, and a paper's headings were looked for before its pages
+// were laid out, so in Preview none was ever marked.
+describe("the heading being read", () => {
+  it("follows the side scrolled last in Split, and the side shown in Edit and Preview", () => {
+    assert.equal(paneToFollow("split", "editor"), "editor");
+    assert.equal(paneToFollow("split", "preview"), "preview");
+    assert.equal(paneToFollow("edit", "preview"), "editor");
+    assert.equal(paneToFollow("preview", "editor"), "preview");
+  });
+
+  it("takes the preview as scrolled by the person, not when it follows the editor", () => {
+    assert.match(layout, /if \(!previewMovedByApp\(\)\) scrolled = "preview";/);
+    assert.match(layout, /if \(paneToFollow\(view, scrolled\) === "editor"\)/);
+    // Every move the app makes itself goes through one place.
+    assert.doesNotMatch(editor, /markdownPreview\.scrollTop = (?!top;)/);
+  });
+
+  it("looks for a paper's headings again once its pages are laid out", () => {
+    assert.match(editor, /document\.dispatchEvent\(new CustomEvent\("p2pmd:pages"\)\);/);
+    assert.match(layout, /document\.addEventListener\("p2pmd:pages", \(\) => \{\s+shownMap = null;/);
   });
 });
