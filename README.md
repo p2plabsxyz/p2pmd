@@ -25,7 +25,7 @@ P2P Markdown is a real-time, peer-to-peer collaborative markdown editor built in
 - Local AI: a note written, edited or asked about by your own models, its words coming into the note as the model writes them (see below)
 - Offline KaTeX math rendering for inline (`$...$`) and block (`$$...$$`) LaTeX notation
 - Scientific writing templates (Research Paper with IEEE two-column preview/export, Technical Documentation)
-- Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples))
+- Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples)). A note looks the same in the preview as in its PDF
 - SSE keepalive + auto-reconnect for mobile/idle clients
 - Peer visibility dashboard for connected peers, roles, live editing state, and edit history
 - Colored cursor and line traces with hover name chips for collaborative context
@@ -111,6 +111,7 @@ When LaTeX mode is ON, the document contains a top marker `<!-- ieee -->`, and t
 - Structured title, author, and abstract front matter
 - Times New Roman serif font at 10pt
 - "made by p2pmd" footer at bottom right
+- The preview shows the very pages Export PDF prints: the same page breaks, tables and figures on each page
 
 **Offline exports:**
 All exported HTML, PDF, and Slides inline KaTeX CSS and bundled font assets, so there are no CDN dependencies. Exported files render math correctly even without internet.

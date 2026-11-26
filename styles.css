@@ -1333,17 +1333,14 @@ main {
   border-radius: 8px !important;
 }
 
+/* A note's own look (fonts, spacing, tables, code, pictures) is
+   note-styles.js, shared with Export PDF and Publish. */
 #markdownPreview {
   padding: var(--gap);
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
   background: #ffffff;
-  color: #1a1a1a;
-}
-
-#markdownPreview * {
-  color: inherit;
 }
 
 /* Minimal scrollbar styling - only thumb, no track */
@@ -1806,42 +1803,11 @@ main {
 }
 
 #markdownPreview {
-  font-size: 1.05rem;
-  line-height: 1.5;
   padding-left: 16px;
 }
 
-#markdownPreview h1 { font-size: 2rem; margin: 0.6em 0 0.4em; }
-#markdownPreview h2 { font-size: 1.6rem; margin: 0.5em 0 0.35em; }
-#markdownPreview h3 { font-size: 1.35rem; margin: 0.45em 0 0.3em; }
-#markdownPreview h4 { font-size: 1.15rem; margin: 0.4em 0 0.25em; }
-#markdownPreview h5 { font-size: 1rem; margin: 0.35em 0 0.2em; }
-#markdownPreview h6 { font-size: 0.9rem; margin: 0.3em 0 0.15em; }
-
-#markdownPreview ul { list-style: disc; padding-left: 1.5em; margin: 0.4em 0; }
-#markdownPreview ol { list-style: decimal; padding-left: 1.5em; margin: 0.4em 0; }
-#markdownPreview ul ul { list-style: circle; }
-#markdownPreview li { margin: 0.15em 0; }
-
-#markdownPreview pre,
-#markdownPreview code {
-  font-family: 'FontWithASyntaxHighlighter', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  background: transparent;
-  border-radius: 6px;
-}
-
-#markdownPreview code {
-  padding: 0.15rem 0.35rem;
-}
-
-#markdownPreview pre {
-  padding: 0.75rem;
-  overflow: auto;
-}
-
 /* Tables had no style, so cells ran together with no borders. A table keeps
-   its own width and scrolls sideways when the pane is narrower. */
-#markdownPreview:not(.markdown-preview--ieee) table,
+   its own width and scrolls sideways when the slide is narrower. */
 #slidesPreview .slide table {
   display: block;
   max-width: 100%;
@@ -1857,8 +1823,6 @@ main {
   text-align: left;
 }
 
-#markdownPreview:not(.markdown-preview--ieee) th,
-#markdownPreview:not(.markdown-preview--ieee) td,
 #slidesPreview .slide th,
 #slidesPreview .slide td {
   min-width: 7ch;
@@ -1869,7 +1833,6 @@ main {
 }
 
 /* Headings name the column, so they set its width rather than wrapping. */
-#markdownPreview:not(.markdown-preview--ieee) th,
 #slidesPreview .slide th {
   background: #f6f8fa;
   font-weight: 700;
@@ -1877,7 +1840,6 @@ main {
 }
 
 /* A prose column still wraps rather than running on as one long line. */
-#markdownPreview:not(.markdown-preview--ieee) td,
 #slidesPreview .slide td {
   max-width: 46ch;
 }
@@ -2865,8 +2827,10 @@ textarea {
   color: var(--browser-theme-text-color, #ffffff);
 }
 
+/* A paper's pages are drawn in a shadow root with their own styles
+   (paper-pages.js), the ones Export PDF prints them with. Only the grey
+   around them is the preview's. */
 #markdownPreview.markdown-preview--ieee {
-  --ieee-fit-scale: 1;
   background: #f3f4f6;
   padding: 6px;
   overflow-x: hidden;
@@ -2875,301 +2839,9 @@ textarea {
   touch-action: pan-y;
 }
 
-#markdownPreview.markdown-preview--ieee .ieee-paper-layout {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 1.5rem 1.65rem 1.7rem;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.08);
-  font-family: "Times New Roman", Times, serif;
-  font-size: 0.92rem;
-  line-height: 1.15;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-page-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page {
-  width: 210mm;
-  height: 297mm;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.08);
-  overflow: hidden;
-  transform-origin: top center;
-  transform: scale(var(--ieee-fit-scale));
-  will-change: transform;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  padding: 0.75in 0.625in 1in;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  font-family: "Times New Roman", Times, serif;
-  font-size: 0.92rem;
-  line-height: 1.15;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner,
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner * {
-  font-family: "Times New Roman", Times, serif;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-frontmatter {
-  text-align: center;
-  margin: 0 0 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-title {
-  text-align: center;
-  line-height: 1.15;
-  margin: 0 0 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors {
-  max-width: 46rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: 0.8rem 1.2rem;
-  align-items: start;
-  justify-content: center;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--1 {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 14rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 28rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-author-col {
-  min-width: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-author-col p {
-  margin: 0 0 0.2rem;
-  text-align: center;
-  text-indent: 0;
-  line-height: 1.24;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-note {
-  margin-top: 0.2rem;
-  text-align: center;
-  line-height: 1.24;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns {
-  column-count: 2;
-  column-gap: 1.35rem;
-  border-top: 1px solid #000000;
-  padding-top: 0.55rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-columns {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  column-fill: auto;
-  -webkit-column-fill: auto;
-  border-top: none;
-  padding-top: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page:first-child .ieee-preview-columns {
-  border-top: 1px solid #000000;
-  padding-top: 0.55rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > * {
-  break-inside: auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(figure, table, pre, blockquote) {
-  break-inside: avoid;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(h1, h2, h3, h4, h5, h6):first-child {
-  -webkit-column-span: all;
-  column-span: all;
-  text-align: center;
-  line-height: 1.15;
-  margin: 0 0 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(h2, h3, h4, h5, h6) {
-  text-align: center;
-  margin: 0.7rem 0 0.2rem;
-}
-
-/* The links a paper cites come in a block of their own, so its heading
-   missed the rule above and showed larger than every other. */
-#markdownPreview.markdown-preview--ieee .ieee-columns > div > h2:first-child {
-  font-size: 1.17em;
-  text-align: center;
-  margin: 0.7rem 0 0.2rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-abstract-block {
-  break-inside: avoid;
-  margin-bottom: 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-abstract-heading {
-  text-align: center;
-  margin-bottom: 0.15rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns p {
-  text-align: justify;
-  text-indent: 0;
-  margin: 0 0 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee a {
-  color: #111111;
-  text-decoration: none;
-}
-
-#markdownPreview.markdown-preview--ieee a:hover {
-  color: #111111;
-  text-decoration: underline;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns ul,
-#markdownPreview.markdown-preview--ieee .ieee-columns ol,
-#markdownPreview.markdown-preview--ieee .ieee-columns pre,
-#markdownPreview.markdown-preview--ieee .ieee-columns table,
-#markdownPreview.markdown-preview--ieee .ieee-columns blockquote {
-  text-indent: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns ul,
-#markdownPreview.markdown-preview--ieee .ieee-columns ol {
-  margin: 0 0 0.3rem 0.9rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns table {
-  width: calc(100% - 2px);
-  border-collapse: collapse;
-  font-size: 0.82rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns th,
-#markdownPreview.markdown-preview--ieee .ieee-columns td {
-  border: 1px solid #9ca3af;
-  padding: 3px 5px;
-  text-align: left;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns th {
-  background: #f5f5f5;
-}
-
-#markdownPreview.markdown-preview--ieee img {
-  max-width: 90%;
-  height: auto;
-  display: block;
-  margin: 0.3rem auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-figure-caption {
-  font-size: 0.78rem;
-  text-align: center;
-  margin-top: 0.15rem;
-  margin-bottom: 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee pre {
-  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  background: none;
-  color: inherit;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  overflow: hidden;
-  font-size: 0.78rem;
-}
-
-#markdownPreview.markdown-preview--ieee code {
-  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  background: none;
-  color: inherit;
-  font-size: 0.78rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-reference-list {
-  list-style: none;
-  padding-left: 0;
-  margin-left: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-reference-list li {
-  text-indent: -1.1rem;
-  padding-left: 1.1rem;
-  margin-bottom: 0.2rem;
-}
-
 .katex * {
   font-family: inherit;
   color: inherit;
-}
-
-#markdownPreview .katex { font-size: 1.05em; line-height: 1.4; }
-#markdownPreview p.katex-block {
-  text-align: center;
-  margin: 1.2em 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-#markdownPreview p.katex-block .katex-display { margin: 0; }
-#markdownPreview .katex-error {
-  color: #c0392b;
-  background: rgba(192,57,43,0.08);
-  border: 1px solid rgba(192,57,43,0.25);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-family: monospace;
-  font-size: 0.9em;
-}
-
-#markdownPreview.markdown-preview--ieee p.katex-block {
-  overflow: hidden;
-  max-width: 100%;
-  break-inside: avoid;
-}
-
-#markdownPreview.markdown-preview--ieee p.katex-block .katex {
-  font-size: 0.8em;
 }
 
 #slidesPreview .katex { font-size: 1.1em; }

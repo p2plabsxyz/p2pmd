@@ -14,11 +14,22 @@ const IEEE_FOOTER_TEMPLATE = `
   </div>
 `;
 
-function buildPrintOptions(html) {
+// A research paper's pages from the preview (paper-pages.js) come with
+// their margins, page numbers and footer drawn on them: each one fills a
+// sheet of A4 as it is.
+const PAPER_PAGES_BODY = /<body class="ieee-paper-pages"/;
+
+export function buildPrintOptions(html) {
   const printOptions = {
     printBackground: true,
     preferCSSPageSize: true
   };
+
+  if (typeof html === "string" && PAPER_PAGES_BODY.test(html)) {
+    printOptions.pageSize = "A4";
+    printOptions.margins = { top: 0, bottom: 0, left: 0, right: 0 };
+    return printOptions;
+  }
 
   const isIeeePaper = typeof html === "string" && /class=["'][^"']*\bieee-paper\b/.test(html);
   if (!isIeeePaper) {

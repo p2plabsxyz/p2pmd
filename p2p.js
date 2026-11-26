@@ -59,7 +59,9 @@ import {
   loadingMessage,
 } from "./common.js";
 import { slideKeyFor } from "./slide-keys.js";
-import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdown, renderDocument } from "./noteEditor.js";
+import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdown, renderDocument, paperPagesHtml } from "./noteEditor.js";
+import { PAPER_PAGES_CSS, PAPER_PRINT_PAGE_CSS } from "./paper-pages.js";
+import { NOTE_CSS, NOTE_PAGE_CSS, fitNoteTables } from "./note-styles.js";
 import { initToolbar, applySynchronizedLatexMode } from "./toolbar.js";
 import { describeP2pmdNote, p2pmdNoteTitle } from "./note-title.js";
 import { SETUP_ICONS } from "./setup-icons.js";
@@ -232,6 +234,8 @@ function diffLineAttributionMaps(beforeMap, afterMap) {
   };
 }
 
+// The page around a note that is exported or published: the note's own
+// look is NOTE_CSS, the one the preview has (note-styles.js).
 const publishCSS = `
   @font-face {
     font-family: 'FontWithASyntaxHighlighter';
@@ -248,74 +252,9 @@ const publishCSS = `
     color: #111111;
   }
   body {
-    font-family: system-ui, -apple-system, sans-serif;
-    line-height: 1.6;
     padding: 2rem;
   }
-  pre, code {
-    background: none;
-    color: inherit;
-    font-weight: normal;
-    padding: 0.15rem 0.35rem;
-    border-radius: 0;
-    font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  }
-  pre code {
-    display: block;
-    padding: 1rem;
-    overflow: auto;
-  }
-  blockquote {
-    border-left: 3px solid #d1d5db;
-    padding-left: 1rem;
-    color: #374151;
-  }
-  /* Nothing styled tables, so a table printed as loose words with nothing
-     between its rows and columns. */
-  table {
-    border-collapse: collapse;
-    margin: 1rem 0;
-    max-width: 100%;
-  }
-  /* Words stay whole. Breaking anywhere let a timesheet's Date and Time
-     columns shrink to a letter a line ("Da/te", "8:/00/A/M") so its Task
-     column could take the page. Each column keeps room for a short time or
-     date, and a long column wraps between its words. */
-  th,
-  td {
-    border: 1px solid #c9ccd1;
-    min-width: 7ch;
-    overflow-wrap: break-word;
-    padding: 0.4rem 0.65rem;
-    text-align: left;
-    vertical-align: top;
-  }
-  /* A link or code can be one long word. Only that breaks anywhere, so the
-     table still fits the page. */
-  th a,
-  th code,
-  td a,
-  td code {
-    overflow-wrap: anywhere;
-  }
-  /* On a screen a table too wide for it scrolls sideways; on paper it keeps
-     to the page. */
-  @media screen {
-    table {
-      display: block;
-      overflow-x: auto;
-    }
-  }
-  th {
-    background: #f2f3f5;
-    font-weight: 700;
-  }
-  thead {
-    display: table-header-group;
-  }
-  tr {
-    break-inside: avoid;
-  }
+  ${NOTE_CSS}
   footer.p2pmd-footer {
     margin-top: 2rem;
     font-size: 0.9rem;
@@ -3640,9 +3579,10 @@ async function getPrivatePublishDrive(timeoutMs = DRIVE_LOOKUP_TIMEOUT_MS) {
   return privateHyperdriveUrl;
 }
 
-async function buildPublishHtml(markdown) {
+async function buildPublishHtml(markdown, { forPdf = false } = {}) {
   const useIEEE = window.latexModeEnabled && window.ieeeModeEnabled;
-  const rendered = renderDocument(markdown || "", { ieeeLayout: useIEEE });
+  let rendered = renderDocument(markdown || "", { ieeeLayout: useIEEE });
+  if (forPdf && !useIEEE) rendered = fitNoteTables(rendered);
   const katexCSS = await loadKatexCSS();
   const footer = `<footer class="p2pmd-footer">Made by <a href="https://github.com/p2plabsxyz/p2pmd" target="_blank" rel="noopener noreferrer">p2pmd</a> and published with <a href="https://peersky.p2plabs.xyz/" target="_blank" rel="noopener noreferrer">PeerSky</a>.</footer>`;
   const bodyContent = useIEEE ? `<article class="ieee-paper-shell">${rendered}</article>` : rendered;
@@ -3654,9 +3594,9 @@ async function buildPublishHtml(markdown) {
   <title>p2pmd document</title>
   <style>${katexCSS}</style>
   <style>${publishCSS}</style>
-  ${useIEEE ? `<style>${ieeePaperCSS}</style>` : ''}
+  ${useIEEE ? `<style>${ieeePaperCSS}</style>` : `<style>${NOTE_PAGE_CSS}</style>`}
 </head>
-<body style="background:#ffffff;color:#111111"${useIEEE ? ' class="ieee-paper"' : ''}>
+<body style="background:#ffffff;color:#111111" class="p2pmd-note${useIEEE ? ' ieee-paper' : ''}">
   ${bodyContent}
   ${pageFooter}
 </body>
@@ -4072,8 +4012,36 @@ async function openFullPreview() {
   }
 }
 
+// A research paper's PDF is the preview's pages (paper-pages.js), a page to
+// a sheet of A4, so it has just what the preview shows. It printed the note
+// its own way before, and the preview cut pages another, so a table that fit
+// in the PDF ran over the next column in the preview. Any other note prints
+// as published.
+async function buildPdfHtml(markdown) {
+  if (window.latexModeEnabled && window.ieeeModeEnabled) {
+    const pages = await paperPagesHtml(markdown || "");
+    if (pages) {
+      const katexCSS = await loadKatexCSS();
+      return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>p2pmd document</title>
+  <style>${katexCSS}</style>
+  <style>${PAPER_PAGES_CSS}</style>
+  <style>${PAPER_PRINT_PAGE_CSS}</style>
+</head>
+<body class="ieee-paper-pages">
+${pages}
+</body>
+</html>`;
+    }
+  }
+  return buildPublishHtml(markdown, { forPdf: true });
+}
+
 async function exportToPdf() {
-  const html = await buildPublishHtml(markdownInput.value);
+  const html = await buildPdfHtml(markdownInput.value);
   const fileName = getExportFileName("pdf");
   if (window.peersky?.printToPdf) {
     window.peersky.printToPdf(html, fileName).finally(() => {

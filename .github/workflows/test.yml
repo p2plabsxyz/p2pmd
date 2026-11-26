@@ -43,6 +43,8 @@ jobs:
           node --check common.js
           node --check templates.js
           node --check noteEditor.js
+          node --check paper-pages.js
+          node --check note-styles.js
           node --check slides.js
           node --check toolbar.js
           node --check cursorOverlay.js

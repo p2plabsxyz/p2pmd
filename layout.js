@@ -3,7 +3,7 @@
 // headings beside them (outline.js, #33). All of it is this device's own:
 // nothing here goes to the room, so editing together is as it was.
 import { markdownInput, markdownPreview, slidesPreview, viewSlidesButton } from "./common.js";
-import { editorTopLineNumber, editorOffsetTop, previewNodeForLine, previewMovedByApp } from "./noteEditor.js";
+import { editorTopLineNumber, editorOffsetTop, previewNodeForLine, previewMovedByApp, previewHeadingRoot } from "./noteEditor.js";
 import { showSlideAtCaret } from "./p2p.js";
 import { headingsOf, outlineTree, currentHeading, outlineShape, matchShown, paneToFollow } from "./outline.js";
 import {
@@ -242,9 +242,10 @@ function refreshOutline() {
 }
 
 // The preview's headings in order, as the outline counts them: in the slides
-// when slides show, and never one in a quote or a list.
+// when slides show, on a paper's pages when it has them, and never one in a
+// quote or a list.
 function shownHeadings() {
-  const root = window.isSlideMode ? slidesPreview : markdownPreview;
+  const root = window.isSlideMode ? slidesPreview : previewHeadingRoot();
   return [...root.querySelectorAll("h1, h2, h3")].filter((h) => !h.closest("blockquote, li"));
 }
 
