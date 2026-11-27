@@ -90,8 +90,7 @@ export function pillText(list, current) {
 // route names the model it picked.
 export function routeText(route, name = "") {
   const r = route && typeof route === "object" ? route : null;
-  const picked = r?.choice && typeof r.choice === "object" ? r.choice.model : null;
-  const model = plain((picked && (picked.alias || picked.name)) || (typeof r?.model === "string" ? r.model : "") || name, 120);
+  const model = routeModel(r, name);
   if (!r) return model;
   const stages = Array.isArray(r.stages) ? r.stages : [];
   let where;
@@ -101,6 +100,22 @@ export function routeText(route, name = "") {
   else where = plain(r.executorName, 64) || "another device";
   const place = r.mode === "pipeline" && stages.length > 1 && r.public !== true ? `split across ${where}` : `on ${where}`;
   return model ? `${model} ${place}` : place.charAt(0).toUpperCase() + place.slice(1);
+}
+
+// The model a route names: the one Automatic picked, else `name`.
+export function routeModel(route, name = "") {
+  const picked = route?.choice && typeof route.choice === "object" ? route.choice.model : null;
+  return plain((picked && (picked.alias || picked.name)) || (typeof route?.model === "string" ? route.model : "") || name, 120);
+}
+
+// Where an answer went on after the device running it stopped: "Qwen3.5 4B
+// continued on Mac mini". The model it began with, unless the mesh picked
+// another to go on with.
+export function movedText(recovered, name = "") {
+  const r = recovered && typeof recovered === "object" ? recovered : {};
+  const model = plain((r.model && typeof r.model === "object" && (r.model.alias || r.model.name)) || name, 120);
+  const device = plain(r.toName, 64) || "another device";
+  return model ? `${model} continued on ${device}` : `Continued on ${device}`;
 }
 
 // The memory an answer holds while it runs, from the route's devices: "1.9 GB

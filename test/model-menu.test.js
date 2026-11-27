@@ -2,8 +2,9 @@
 // file in P2PMD and PeerPad, and so is this test.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import { AUTOMATIC, cleanList, menuEntries, pillText, resolveChoice, routeText, memoryInUse, savedChoice, saveChoice, storageKey } from "../model-menu.js";
+import { AUTOMATIC, cleanList, menuEntries, movedText, pillText, resolveChoice, routeModel, routeText, memoryInUse, savedChoice, saveChoice, storageKey } from "../model-menu.js";
 
 const LIST = cleanList({
   builtin: true,
@@ -88,6 +89,25 @@ describe("where an answer runs", () => {
 // Beside the device an answer runs on, the status says how much memory it
 // holds there, and that it is in use: a bare "1.9 GB" read as the model's
 // size, or as what is free.
+describe("an answer that went on on another device", () => {
+  it("says where it went on, with the model it went on with", () => {
+    const moved = { from: "a".repeat(64), fromName: "iPhone", to: "b".repeat(64), toName: "Mac mini", afterTokens: 40, code: "ERR_ENGINE" };
+    assert.equal(movedText(moved, "Qwen3.5 4B"), "Qwen3.5 4B continued on Mac mini");
+    // Automatic picked another model to go on with.
+    assert.equal(movedText({ ...moved, model: { id: "c".repeat(64), name: "Qwen3.5-9B-Q4_K_M", alias: "qwen3.5-9b:q4_k_m" } }, "Qwen3.5 4B"), "qwen3.5-9b:q4_k_m continued on Mac mini");
+    assert.equal(movedText({ ...moved, toName: "" }, ""), "Continued on another device");
+    assert.equal(movedText(null, "M"), "M continued on another device");
+    // The model the route named, Automatic's pick first.
+    assert.equal(routeModel({ choice: { model: { alias: "qwen3.5-4b:q4_k_m" } } }, "Automatic"), "qwen3.5-4b:q4_k_m");
+    assert.equal(routeModel(null, "Qwen3.5 4B"), "Qwen3.5 4B");
+  });
+
+  it("is what the Local AI status says once the answer moved", () => {
+    const source = readFileSync(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(source, /if \(value\?\.recovered && typeof value\.recovered === ["']object["']\) \{\n\s+where = movedText\(value\.recovered, answeredBy\);/);
+  });
+});
+
 describe("the memory an answer holds while it runs", () => {
   it("is said as memory in use", () => {
     assert.equal(memoryInUse({ devices: [{ id: "a", name: "MacBook", bytes: 1834122496, self: true }] }), "1.7 GB memory in use");

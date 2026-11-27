@@ -23,7 +23,7 @@ import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
 import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES } from "./ai-text.js";
 import { streamChat, whenSent, combinePrompts, waitStatus } from "./ai-run.js";
-import { createModelMenu, routeText, memoryInUse } from "./model-menu.js";
+import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
 import { createJobStore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
 import { findLoop, LOOP_CHECK_CHARS, LOOP_STOPPED } from "./ai-loop.js";
@@ -1090,6 +1090,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   let verb = "Starting";
   let where = "";
   let routed = false;
+  // The model the route names, for where the answer went on.
+  let answeredBy = "";
   // Set while the answer waits for another to finish.
   let wait = "";
   // The memory the answer holds on the device that runs it.
@@ -1186,7 +1188,15 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
         if (value?.route && !routed) {
           routed = true;
           where = routeText(value.route, picker.nameOf(current.model));
+          answeredBy = routeModel(value.route, picker.nameOf(current.model));
           inUse = memoryInUse(value.route);
+          current.showWorking();
+        }
+        // The device running it stopped and another went on from where it
+        // was: the note goes on as it was, and the status names that one.
+        if (value?.recovered && typeof value.recovered === "object") {
+          where = movedText(value.recovered, answeredBy);
+          inUse = "";
           current.showWorking();
         }
         const { text, reasoning } = deltaParts(value);
