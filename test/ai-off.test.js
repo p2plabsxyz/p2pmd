@@ -10,7 +10,7 @@ const generator = await readFile(new URL("../ai-generator.js", import.meta.url),
 
 describe("with AI off in PeerSky", () => {
   it("hides the Local AI button, its panel and its logs", () => {
-    assert.match(css, /html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog \{\n\s+display: none !important;\n\}/);
+    assert.match(css, /html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog,\nhtml\[data-peersky-ai="off"\] \.ai-done \{\n\s+display: none !important;\n\}/);
   });
 
   it("closes the panel, the logs and History as AI goes off", () => {
@@ -19,6 +19,7 @@ describe("with AI off in PeerSky", () => {
     const handler = generator.slice(start, generator.indexOf("});", start));
     assert.match(handler, /dataset\.peerskyAi !== "off"\) return/);
     assert.match(handler, /setPanelOpen\(false\)/);
+    assert.match(handler, /hideDone\(\)/);
     assert.match(handler, /aiLogDialog\.close\(\)/);
     assert.match(handler, /if \(historyDialog\?\.open\) historyDialog\.close\(\);/);
   });

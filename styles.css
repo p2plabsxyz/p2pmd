@@ -1891,8 +1891,37 @@ main {
    data-peersky-ai="off", and Local AI is not there at all. */
 html[data-peersky-ai="off"] #ai-toggle-container,
 html[data-peersky-ai="off"] #ai-container,
-html[data-peersky-ai="off"] #aiLogDialog {
+html[data-peersky-ai="off"] #aiLogDialog,
+html[data-peersky-ai="off"] .ai-done {
   display: none !important;
+}
+
+/* What Local AI put into the note, said above the bar once its panel has
+   closed, with Undo and Retry a click away for a while. */
+.ai-done {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.ai-done.hidden {
+  display: none;
+}
+
+#ai-done-text {
+  min-width: 0;
 }
 
 #ai-toggle-container {

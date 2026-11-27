@@ -74,6 +74,7 @@ function setPanelOpen(open) {
   aiContainer.classList.toggle("hidden", !open);
   toggleAiButton.setAttribute("aria-expanded", String(open));
   if (!open) return;
+  hideDone();
   aiPromptBox.focus();
   picker.refresh();
   checkMemoryNews();
@@ -86,6 +87,7 @@ toggleAiButton.addEventListener("click", () => setPanelOpen(aiContainer.classLis
 document.addEventListener("peersky-ai-change", () => {
   if (document.documentElement.dataset.peerskyAi !== "off") return;
   setPanelOpen(false);
+  hideDone();
   if (aiLogDialog.open) aiLogDialog.close();
   if (historyDialog?.open) historyDialog.close();
 });
@@ -700,14 +702,15 @@ function undoEdit(record) {
 }
 
 function offerEditUndo(record) {
-  statusButton("Undo", () => {
+  undoLast = () => {
     if (job || !record.applied) return;
     if (undoEdit(record)) setStatus("The edit was taken back.", "done");
-  });
+  };
+  statusButton("Undo", undoLast);
 }
 
 function offerUndo(before, after) {
-  statusButton("Undo", () => {
+  undoLast = () => {
     if (job) return;
     if (markdownInput.value !== after) {
       setStatus("The note changed since, so there is nothing to undo.");
@@ -720,8 +723,60 @@ function offerUndo(before, after) {
     replaceNote(before);
     if (last) last.applied = false;
     setStatus("The note is back as it was.", "done");
-  });
+  };
+  statusButton("Undo", undoLast);
 }
+
+// ---- Done, and in the note ----
+
+// Once what the model wrote is in the note, the panel closes so the note has
+// the room, and a notice says what changed, with Undo and Retry while it
+// shows: they were what people reached for next. An answer to read, a
+// failure or a stop keeps the panel open, and so does a prompt being
+// written or waiting its turn.
+const doneBox = document.getElementById("ai-done");
+const doneText = document.getElementById("ai-done-text");
+const doneUndo = document.getElementById("ai-done-undo");
+const doneRetry = document.getElementById("ai-done-retry");
+const DONE_MS = 8000;
+let doneTimer = 0;
+// What Undo does for the last run that put something into the note.
+let undoLast = null;
+
+function closeAfterWrite(said) {
+  if (waiting.length || aiPromptBox.value.trim()) return;
+  setPanelOpen(false);
+  showDone(said, { undo: !!undoLast, retry: !!last });
+}
+
+function showDone(text, { undo = false, retry = false } = {}) {
+  if (!doneBox) return;
+  clearTimeout(doneTimer);
+  doneText.textContent = text;
+  doneUndo.classList.toggle("hidden", !undo);
+  doneRetry.classList.toggle("hidden", !retry);
+  doneBox.classList.remove("hidden");
+  doneTimer = setTimeout(hideDone, undo || retry ? DONE_MS : DONE_MS / 2);
+}
+
+function hideDone() {
+  clearTimeout(doneTimer);
+  doneBox?.classList.add("hidden");
+}
+
+doneUndo?.addEventListener("click", () => {
+  const undo = undoLast;
+  undoLast = null;
+  undo?.();
+  showDone(aiStatus.textContent.replace(/\s*(Undo|Retry)\s*/g, " ").trim());
+});
+doneRetry?.addEventListener("click", () => {
+  hideDone();
+  setPanelOpen(true);
+  retry();
+});
+// Typing in the note ends the notice.
+markdownInput.addEventListener("keydown", hideDone);
 
 function offerRetry() {
   if (last) statusButton("Retry", retry);
@@ -1017,6 +1072,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   const current = { controller, prompts, source, undoTo, model: undefined, writing: false, next: null, cleared: false, left: false, status: "" };
   job = current;
   last = null;
+  undoLast = null;
+  hideDone();
   hideAnswer();
   hideSuggestion();
   setBusy(true);
@@ -1232,6 +1289,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     setStatus(said, "done");
     offerEditUndo(record);
     offerRetry();
+    if (!stopped) closeAfterWrite(said);
     const sessionId = genSessionId();
     const saved = await saveGenToMemory(prompt, markdownInput.value, sessionId);
     if (memory && store === jobs) {
@@ -1293,6 +1351,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     store?.end(jobId, "done");
     appendLog("Result", output);
     last = record;
+    // What it said, once what it wrote is in the note.
+    let wrote = "";
     if (mode === "question") {
       showAnswer(output);
       setStatus("Done. The note was not changed.", "done");
@@ -1309,10 +1369,12 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
       record.after = markdownInput.value;
       record.applied = true;
       const words = countWords(output);
-      setStatus(mode === "edit" ? "Done. Edited the note." : `Done. Wrote ${words} ${words === 1 ? "word" : "words"}.`, "done");
+      wrote = mode === "edit" ? "Done. Edited the note." : `Done. Wrote ${words} ${words === 1 ? "word" : "words"}.`;
+      setStatus(wrote, "done");
       offerUndo(undoTo, record.after);
     }
     offerRetry();
+    if (wrote) closeAfterWrite(wrote);
     const sessionId = genSessionId();
     const saved = await saveGenToMemory(prompt, output, sessionId);
     // Made with AI memory as context: the note keeps what memory it had, to
@@ -1439,6 +1501,8 @@ document.addEventListener("visibilitychange", () => {
 // its prompts go back in the box when it opens again, not in this one.
 function enterNote(key) {
   if (key === noteKey && jobs) return;
+  hideDone();
+  undoLast = null;
   if (job) {
     job.left = [...job.prompts, ...(job.next ? job.next.slice(job.prompts.length) : []), ...waiting];
     job.next = null;

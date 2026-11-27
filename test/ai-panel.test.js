@@ -35,13 +35,78 @@ describe("the panel's scroll boxes", () => {
 });
 
 describe("the panel once a run is done", () => {
-  // It dropped down by itself for a while, and people lost the status, Undo
-  // and Retry they were about to use.
-  it("stays open: only Local AI closes it", () => {
-    assert.doesNotMatch(generator, /dropPanel|collapseAfter|classList\.add\("closing"\)/);
-    assert.doesNotMatch(css, /#ai-container\.closing|ai-drop/);
+  // He asked for the input to close once the answer is done. It once dropped
+  // down by itself and people lost the status, Undo and Retry they were about
+  // to use, so those stay in a notice above the bar for a while.
+  const done = generator.slice(generator.indexOf("// ---- Done, and in the note ----"), generator.indexOf("function offerRetry()"));
+
+  function notice({ waiting = [], prompt = "" } = {}) {
+    const classes = (hidden) => {
+      const set = new Set(hidden ? ["hidden"] : []);
+      return { toggle: (name, on) => (on ? set.add(name) : set.delete(name)), add: (name) => set.add(name), remove: (name) => set.delete(name), contains: (name) => set.has(name) };
+    };
+    const element = (hidden = false) => ({ classList: classes(hidden), textContent: "", listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } });
+    const nodes = { "ai-done": element(true), "ai-done-text": element(), "ai-done-undo": element(), "ai-done-retry": element() };
+    const calls = [];
+    // eslint-disable-next-line no-new-func
+    const page = new Function("document", "markdownInput", "aiPromptBox", "aiStatus", "waiting", "setPanelOpen", "retry", "setTimeout", "clearTimeout", `
+      let last = null;
+      ${done}
+      return { closeAfterWrite, hideDone, set undo(fn) { undoLast = fn }, set last(value) { last = value } };
+    `)(
+      { getElementById: (id) => nodes[id] },
+      element(),
+      { value: prompt },
+      { textContent: "The note is back as it was." },
+      waiting,
+      (open) => calls.push(["panel", open]),
+      () => calls.push(["retry"]),
+      () => 1,
+      () => {}
+    );
+    return { page, nodes, calls };
+  }
+
+  it("closes once what it wrote is in the note, and says so with Undo and Retry", () => {
+    const { page, nodes, calls } = notice();
+    page.undo = () => calls.push(["undo"]);
+    page.last = {};
+    page.closeAfterWrite("Done. Wrote 120 words.");
+    assert.deepEqual(calls, [["panel", false]]);
+    assert.equal(nodes["ai-done"].classList.contains("hidden"), false);
+    assert.equal(nodes["ai-done-text"].textContent, "Done. Wrote 120 words.");
+    assert.equal(nodes["ai-done-undo"].classList.contains("hidden"), false);
+    assert.equal(nodes["ai-done-retry"].classList.contains("hidden"), false);
+    // Undo from the notice takes it back, once, and says so.
+    nodes["ai-done-undo"].listeners.click();
+    assert.deepEqual(calls.at(-1), ["undo"]);
+    assert.equal(nodes["ai-done-text"].textContent, "The note is back as it was.");
+    assert.equal(nodes["ai-done-undo"].classList.contains("hidden"), true);
+    // Retry opens the panel again and runs it again.
+    nodes["ai-done-retry"].listeners.click();
+    assert.deepEqual(calls.slice(-2), [["panel", true], ["retry"]]);
+    assert.equal(nodes["ai-done"].classList.contains("hidden"), true);
+  });
+
+  it("stays open while a prompt is being written or waits its turn", () => {
+    for (const state of [{ prompt: "Now add a table" }, { waiting: ["Add a title"] }]) {
+      const { page, nodes, calls } = notice(state);
+      page.closeAfterWrite("Done. Wrote 120 words.");
+      assert.deepEqual(calls, []);
+      assert.equal(nodes["ai-done"].classList.contains("hidden"), true);
+    }
+  });
+
+  it("closes only for an answer that went into the note, never for a stop, an answer to read or a failure", () => {
+    const closes = generator.match(/closeAfterWrite\([^)]*\)/g) || [];
+    assert.deepEqual(closes, ["closeAfterWrite(said)", "closeAfterWrite(said)", "closeAfterWrite(wrote)"]);
+    assert.match(generator, /offerEditUndo\(record\);\n\s+offerRetry\(\);\n\s+if \(!stopped\) closeAfterWrite\(said\);/);
+    assert.match(generator, /offerUndo\(undoTo, record\.after\);\n\s+\}\n\s+offerRetry\(\);\n\s+if \(wrote\) closeAfterWrite\(wrote\);/);
+    // The only way the panel hides is the one switch.
     const hides = generator.match(/aiContainer\.classList\.(?:toggle|add)\("hidden"[^)]*\)/g) || [];
     assert.deepEqual(hides, ['aiContainer.classList.toggle("hidden", !open)']);
+    assert.match(html, /<div id="ai-done" class="ai-done hidden" role="status" aria-live="polite">/);
+    assert.match(rule(".ai-done"), /position: absolute;/);
   });
 });
 
