@@ -41,6 +41,35 @@ describe("a streamed answer", () => {
     assert.equal(stripThink("Text with <think>inside</think> it"), "Text with <think>inside</think> it");
   });
 
+  // DeepSeek R1 and its distills think in a block their prompt opened: the
+  // thinking comes with no opening tag, only "</think>" where it ends.
+  it("leaves out thinking that has no opening tag", () => {
+    const thought = "Alright, the user wants a note about bees.\nI will write three short lines. That should do it.\n";
+    const note = "# Bees\n\nBees make honey.";
+    assert.equal(stripThink(`${thought}</think>\n\n${note}`), note);
+    assert.equal(stripThink(`\n${thought}\n</think>${note}`), note);
+    // The block closed at once, then the model thought on and closed again.
+    assert.equal(stripThink(`\n</think>\n\n${thought}</think>\n\n${note}`), note);
+    assert.equal(stripThink(`<think>one</think>two\n</think>${note}`), note);
+    // A closing tag left over at the start.
+    assert.equal(stripThink(`</think>\n\n${note}`), note);
+    // While it streams: the tag has come, the note has not. What was
+    // written so far stays until the note starts.
+    assert.equal(stripThink(`${thought}</think>`), thought);
+    assert.equal(stripThink(`${thought}</think>\n\n#`), "#");
+  });
+
+  it("keeps a tag that is part of the note: in code, or only named", () => {
+    for (const text of [
+      "Close the block with `</think>` and go on.",
+      "The model writes:\n\n```\n<think>\nplan\n</think>\nanswer\n```\n\nand that is all.",
+      "~~~\nstray </think> here\n~~~\ndone",
+      "DeepSeek R1 thinks between <think> and </think> tags.",
+      "Its thinking ends with </think> and the answer follows.",
+      "Here:\n```js\nconst tag = \"</think>\"",
+    ]) assert.equal(stripThink(text), text);
+  });
+
   it("takes the words from content and keeps reasoning apart", () => {
     assert.deepEqual(deltaParts("plain"), { text: "plain", reasoning: "" });
     assert.deepEqual(deltaParts({ content: "a", reasoning_content: "b" }), { text: "a", reasoning: "b" });
