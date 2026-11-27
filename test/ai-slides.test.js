@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { buildMessages, hasSlideMarks, modeFor, wantsSlides, withoutSlideMarks } from "../ai-text.js";
+import { buildMessages, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutSlideMarks } from "../ai-text.js";
 
 // His run, kept to try again: AI Chat listed the ten fastest animals, then
 // P2PMD's AI was asked for a table of them, and the note was made into a site.
@@ -88,7 +88,7 @@ describe("slides when asked for", () => {
 
   it("tells the model how to write them, and keeps the marks", () => {
     const [system] = buildMessages("new", "Make slides about the fastest animals", "", "", { slides: true });
-    assert.match(system.content, /Use '---' to separate slides/);
+    assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
     const deck = "# Fastest animals\n\n---\n\n# Peregrine falcon\n\n389 km/h";
     assert.equal(hasSlideMarks(deck), true);
   });
@@ -96,7 +96,7 @@ describe("slides when asked for", () => {
   it("edits slides as slides, and a document as a document", () => {
     const deck = "# One\n\n---\n\n# Two";
     const [deckSystem] = buildMessages("edit", "fix the typos", deck, "", { slides: hasSlideMarks(deck) });
-    assert.match(deckSystem.content, /'---' to separate slides/);
+    assert.match(deckSystem.content, /a line with only --- on it/);
     const doc = "# Notes\n\nSome text.";
     const [docSystem] = buildMessages("edit", "add a table", doc, "", { slides: hasSlideMarks(doc) || wantsSlides("add a table") });
     assert.doesNotMatch(docSystem.content, /---|slide/i);
@@ -112,5 +112,76 @@ describe("slides when asked for", () => {
     assert.match(source, /const slides = wantsSlides\(prompts\.join\("\\n"\)\) \|\| \(mode === "edit" && hasSlideMarks\(source\)\);/);
     assert.match(source, /if \(!slides\) text = withoutSlideMarks\(text\);/);
     assert.match(source, /if \(!slides\) output = withoutSlideMarks\(output\)\.trim\(\);/);
+  });
+});
+
+// He asked Local AI for slides and the deck came out wrong. The prompt's own
+// example had no empty lines around its ---, and the slides view and Export
+// slides split only at a --- with an empty line on each side, so a deck
+// written like the example stayed one slide. A small model also numbers its
+// slides, writes front matter, puts speaker notes in plain text, or leaves
+// the --- out altogether. What it writes is made into slides before it goes
+// into the note.
+describe("slides the way the slides view splits them", () => {
+  // The slides view and Export slides (p2p.js), and the phone's own rule
+  // (a --- with an empty line before it).
+  const SPLIT = /\n\n---\n\n|^---\n\n|\n\n---$|^<!-- slide -->$/gm;
+  const slidesOf = (md) => md.split(SPLIT).map((s) => s.trim()).filter(Boolean);
+
+  it("splits as the slides view does", async () => {
+    const source = await readFile(new URL("../p2p.js", import.meta.url), "utf8");
+    assert.ok(source.includes("const slideDelimiters = /\\n\\n---\\n\\n|^---\\n\\n|\\n\\n---$|^<!-- slide -->$/gm;"));
+  });
+
+  it("tells the model the exact format, with an example that splits", () => {
+    const [system] = buildMessages("new", "Make slides about bees", "", "", { slides: true });
+    assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
+    const example = system.content.slice(system.content.indexOf("Example:\n\n") + "Example:\n\n".length);
+    assert.deepEqual(slidesOf(example).map((s) => s.split("\n")[0]), ["# Title of the talk", "## First point", "## Thank you"]);
+    assert.equal(toSlides(example), example);
+  });
+
+  it("puts empty lines around a --- written right under a slide", () => {
+    // What the test model (Qwen3.5 0.8B) wrote for "slides for my team
+    // meeting about the Q3 roadmap": the title, then one slide for the rest.
+    const answer = "# Q3 Roadmap\n\n---\n## 1. Objectives\n- Faster delivery\n---\n## 2. Risks\n| Risk | Fix |\n| :--- | :--- |\n| Delays | Buffer |\n---\n## 3. Q&A\n- Questions";
+    assert.equal(slidesOf(answer).length, 2);
+    const deck = toSlides(answer);
+    assert.deepEqual(slidesOf(deck).map((s) => s.split("\n")[0]), ["# Q3 Roadmap", "## 1. Objectives", "## 2. Risks", "## 3. Q&A"]);
+    assert.match(deck, /\| Risk \| Fix \|\n\| :--- \| :--- \|\n\| Delays \| Buffer \|/);
+  });
+
+  it("splits a deck with no line between slides at its headings", () => {
+    const answer = "# How Bees Make Honey\n\n## Collecting nectar\nBees fly out.\n\n### On the way\n- Flowers\n\n## In the hive\nThey fan it.";
+    assert.equal(hasSlideMarks(answer), false);
+    assert.deepEqual(slidesOf(toSlides(answer)).map((s) => s.split("\n")[0]), ["# How Bees Make Honey", "## Collecting nectar", "## In the hive"]);
+    // One slide's worth still shows as slides.
+    const one = toSlides("# Only one\n\nSome words");
+    assert.equal(hasSlideMarks(one), true);
+    assert.deepEqual(slidesOf(one), ["# Only one\n\nSome words"]);
+  });
+
+  it("takes out labels, front matter and plain speaker notes, and leaves code alone", () => {
+    const answer = "---\nmarp: true\ntitle: Solar\n---\n\n### Slide 1: Title Slide\n**Title:** Solar Energy\n**Speaker notes:** Say who you are.\n***\n## Slide 2: How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n<!--slide-->\n**Slide 3: Thank you**\nQuestions?";
+    assert.equal(toSlides(answer), "# Solar Energy\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n\n---\n\n## Thank you\nQuestions?");
+  });
+
+  it("keeps a part of a deck in its place, and the note's own headings", () => {
+    const part = "# Plan\n\n- One\n- Two\n\n---";
+    assert.equal(toSlides("# Plan\n- One\n- Two\n- Three", { original: part, whole: false }), "# Plan\n- One\n- Two\n- Three\n\n---");
+    const note = "Agenda\n---\n- Coffee\n\n---\n\n# End";
+    assert.equal(toSlides("Agenda\n---\n- Coffee\n- Tea\n\n---\n\n# End", { original: note }), "Agenda\n---\n- Coffee\n- Tea\n\n---\n\n# End");
+  });
+
+  it("puts notes on a slide of their own with the slide before, and drops a slide said twice", () => {
+    const looped = "# Q3\n- Grow\n\n---\n<!-- Speaker notes: Targets. -->\n\n---\n# Q3\n- Grow\n\n---\n# Risks\n- Delays";
+    assert.deepEqual(slidesOf(toSlides(looped)), ["# Q3\n- Grow\n\n<!-- Speaker notes: Targets. -->", "# Risks\n- Delays"]);
+  });
+
+  it("makes the answer slides before it goes into the note, new or edited", async () => {
+    const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(source, /else if \(mode !== "question" && scope\?\.kind !== "heading"\) \{/);
+    assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && wantsSlides\(prompts\.join\("\\n"\)\)\);/);
+    assert.match(source, /output = toSlides\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ original: part, whole \}\)\.trim\(\);/);
   });
 });

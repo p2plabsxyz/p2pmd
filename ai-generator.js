@@ -21,7 +21,7 @@ import {
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, withoutChatter, buildMessages, EDIT_SLIDES } from "./ai-text.js";
+import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES } from "./ai-text.js";
 import { streamChat, whenSent, combinePrompts, waitStatus } from "./ai-run.js";
 import { createModelMenu, routeText, memoryInUse } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
@@ -1172,6 +1172,14 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   output = loop ? loop.kept : stripThink(content).trim();
   if (mode === "new") output = withoutChatter(output).trim();
   if (!slides) output = withoutSlideMarks(output).trim();
+  else if (mode !== "question" && scope?.kind !== "heading") {
+    // Slides as the slides view and Export slides split them, whatever
+    // shape the model wrote them in (ai-text.js). A deck asked for whole is
+    // made whole; part of a deck, or a deck edited for something else,
+    // keeps its slides as they are.
+    const whole = !scope || (scope.kind === "note" && wantsSlides(prompts.join("\n")));
+    output = toSlides(scope ? withoutChatter(output, { original: part }) : output, { original: part, whole }).trim();
+  }
   const held = live ? endAiWriting() : { kept: true };
   if (live) renderNow();
 
