@@ -135,7 +135,7 @@ describe("an edit", () => {
 
   it("sends the part alone to the model, with room for the part and not a whole note", () => {
     assert.match(generator, /editMessages\(prompt, part, memText,/);
-    assert.match(generator, /maxTokens: partOnly \? editTokens\(part\) : 4096/);
+    assert.match(generator, /maxTokens: partOnly \? editTokens\(part\) : fitted\?\.cut \? NOTE_ANSWER_TOKENS : 4096/);
     // The recent chats do not go with an edit: a small model wrote them into the note.
     assert.match(generator, /const memText = \(scope \? "" : memory\?\.text \|\| ""\) \+ \(news \? newsContext\(news\) : ""\);/);
   });
