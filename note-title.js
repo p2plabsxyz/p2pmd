@@ -142,6 +142,19 @@ function summaryOf(blocks) {
   return words(sentence.replace(/[.!?]+$/, ""), MAX_TITLE_WORDS);
 }
 
+/**
+ * A note's own heading, as written: the first heading of the highest level,
+ * without its markdown. "" for a note with no heading. Unlike the title
+ * below it is never cut, made clearer or put in other capitals, so it is
+ * what a note can be asked for by (notes-agent.js).
+ */
+export function p2pmdNoteHeading(content) {
+  const headings = blocksOf(content).filter((b) => b.type === "heading" && b.level <= 6 && stripMarkdown(b.text));
+  if (!headings.length) return "";
+  const top = Math.min(...headings.map((h) => h.level));
+  return stripMarkdown(headings.find((h) => h.level === top).text);
+}
+
 export function p2pmdNoteTitle(content) {
   const blocks = blocksOf(content);
   const headings = blocks.filter((b) => b.type === "heading" && stripMarkdown(b.text));
