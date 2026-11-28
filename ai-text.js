@@ -427,7 +427,7 @@ function notesComment(text) {
 // `original` is what the model was given: a line of dashes under words
 // there is a heading, and a line of stars there is a rule, and they stay.
 export function toSlides(text, { original = "", whole = true } = {}) {
-  let lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  let lines = withoutPlaceholders(String(text ?? "").replace(/\r\n?/g, "\n")).split("\n");
   const given = String(original ?? "").replace(/\r\n?/g, "\n").split("\n");
   const kept = new Set();
   for (let i = 0; i < given.length; i++) {
@@ -765,14 +765,33 @@ export function withoutChatter(text, { original = "", final = true } = {}) {
 // only --- on it and an empty line on each side. The model is told that
 // very format. The old example put no empty lines around the ---, and a
 // deck written like it stayed one long slide.
+// The shape of a deck, shown with [ ] where the words go: a sample with
+// real sentences in it ("Speaker notes: Say who you are.") was copied into
+// notes by a small model. A placeholder copied anyway is taken out of what
+// the model wrote (withoutPlaceholders).
+const SLIDE_PLACEHOLDERS = ["title", "one line about it", "heading", "point", "last heading", "closing line"];
+const SLIDES_SHAPE = "# [title]\n\n[one line about it]\n\n---\n\n## [heading]\n\n- [point]\n- [point]\n\n---\n\n## [last heading]\n\n[closing line]";
 const SLIDES_RULES =
   "Write presentation slides in Markdown, in this exact format:\n" +
   "- Between two slides, a line with only --- on it, with an empty line before it and an empty line after it.\n" +
   '- Each slide starts with a heading: # for the first slide, ## for the others. Never "Slide 1" in a heading.\n' +
   "- A slide is short: its heading, then at most five bullet points or two short sentences.\n" +
-  "- What the speaker says goes at the end of its slide, in a comment: <!-- Speaker notes: ... -->\n" +
+  "- What the speaker says may go at the end of its slide, in a comment that starts with <!-- Speaker notes: and ends with -->. Leave the comment out when there is nothing to say.\n" +
   "- No front matter, and no code fence around the slides.\n" +
-  "Example:\n\n# Title of the talk\n\nOne line about it\n\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## First point\n\n- A short point\n- Another short point\n\n---\n\n## Thank you\n\nQuestions?";
+  "The shape of a deck, with [ ] where your own words go. Never write the brackets or the words inside them:\n\n" + SLIDES_SHAPE;
+
+const PLACEHOLDER_LINE = new RegExp("^[ \\t]*(?:#{1,6}[ \\t]+|[-*+][ \\t]+)?\\[(?:" + SLIDE_PLACEHOLDERS.join("|") + ")\\][ \\t]*$", "i");
+// The line the old sample had, which notes written before may still get
+// back from a model that saw it in the note.
+const OLD_SAMPLE_LINE = /^[ \t]*<!--\s*Speaker notes:\s*Say who you are\.?\s*-->[ \t]*$/i;
+
+/** What a model wrote for slides, without a placeholder of the prompt's shape copied as it stood. */
+export function withoutPlaceholders(text) {
+  const lines = String(text ?? "").split("\n");
+  const kept = lines.filter((line) => !PLACEHOLDER_LINE.test(line) && !OLD_SAMPLE_LINE.test(line));
+  return kept.length === lines.length ? String(text ?? "") : kept.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 const NEW_SLIDES = SLIDES_RULES;
 export const EDIT_SLIDES = SLIDES_RULES;
 

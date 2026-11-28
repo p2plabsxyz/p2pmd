@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { buildMessages, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutSlideMarks } from "../ai-text.js";
+import { buildMessages, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutPlaceholders, withoutSlideMarks } from "../ai-text.js";
 
 // A real run, kept to try again: AI Chat listed the ten fastest animals, then
 // P2PMD's AI was asked for a table of them, and the note was made into a site.
@@ -133,12 +133,37 @@ describe("slides the way the slides view splits them", () => {
     assert.ok(source.includes("const slideDelimiters = /\\n\\n---\\n\\n|^---\\n\\n|\\n\\n---$|^<!-- slide -->$/gm;"));
   });
 
-  it("tells the model the exact format, with an example that splits", () => {
+  it("tells the model the exact format, with a shape that splits and no sentence it could copy", () => {
     const [system] = buildMessages("new", "Make slides about bees", "", "", { slides: true });
     assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
-    const example = system.content.slice(system.content.indexOf("Example:\n\n") + "Example:\n\n".length);
-    assert.deepEqual(slidesOf(example).map((s) => s.split("\n")[0]), ["# Title of the talk", "## First point", "## Thank you"]);
-    assert.equal(toSlides(example), example);
+    const mark = "Never write the brackets or the words inside them:\n\n";
+    const shape = system.content.slice(system.content.indexOf(mark) + mark.length);
+    assert.deepEqual(slidesOf(shape).map((s) => s.split("\n")[0]), ["# [title]", "## [heading]", "## [last heading]"]);
+    // Every line of the shape is a rule mark or a placeholder in brackets:
+    // nothing reads as a slide's own words.
+    for (const line of shape.split("\n").filter((l) => l.trim() && l.trim() !== "---")) {
+      assert.match(line, /^(?:#{1,2} |- )?\[[a-z ]+\]$/, line);
+    }
+    // The sample sentence a small model copied into notes is gone.
+    assert.doesNotMatch(system.content, /Say who you are|Title of the talk|Thank you|Questions\?/);
+    const [edit] = buildMessages("edit", "Make it slides", "# Bees", "", { slides: true });
+    assert.doesNotMatch(edit.content, /Say who you are/);
+  });
+
+  // "Rewrite the selected text" in a slides note came back with
+  // "<!-- Speaker notes: Say who you are. -->" in it: the prompt's own
+  // sample line.
+  it("takes a placeholder copied from the shape, and the old sample line, out of what the model wrote", () => {
+    const copied = "# Bees\n\n[one line about it]\n\n---\n\n## [heading]\n\n- [point]\n- They pollinate\n\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## Thanks\n\n[closing line]";
+    const clean = withoutPlaceholders(copied);
+    assert.doesNotMatch(clean, /\[(?:title|one line about it|heading|point|last heading|closing line)\]|Say who you are/);
+    assert.match(clean, /# Bees/);
+    assert.match(clean, /- They pollinate/);
+    assert.doesNotMatch(toSlides(copied), /\[point\]|\[closing line\]|Say who you are/);
+    // A person's own brackets, links and speaker notes stay.
+    const own = "# Plan\n\n- [ ] buy seeds\n- [docs](https://example.com)\n- [point] of no return\n\n<!-- Speaker notes: Say hello. -->";
+    assert.equal(withoutPlaceholders(own), own);
+    assert.equal(withoutPlaceholders("no change"), "no change");
   });
 
   it("puts empty lines around a --- written right under a slide", () => {
@@ -162,8 +187,8 @@ describe("slides the way the slides view splits them", () => {
   });
 
   it("takes out labels, front matter and plain speaker notes, and leaves code alone", () => {
-    const answer = "---\nmarp: true\ntitle: Solar\n---\n\n### Slide 1: Title Slide\n**Title:** Solar Energy\n**Speaker notes:** Say who you are.\n***\n## Slide 2: How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n<!--slide-->\n**Slide 3: Thank you**\nQuestions?";
-    assert.equal(toSlides(answer), "# Solar Energy\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n\n---\n\n## Thank you\nQuestions?");
+    const answer = "---\nmarp: true\ntitle: Solar\n---\n\n### Slide 1: Title Slide\n**Title:** Solar Energy\n**Speaker notes:** Welcome everyone.\n***\n## Slide 2: How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n<!--slide-->\n**Slide 3: Thank you**\nQuestions?";
+    assert.equal(toSlides(answer), "# Solar Energy\n<!-- Speaker notes: Welcome everyone. -->\n\n---\n\n## How it works\n- Panels\n\n```yaml\n---\ncells: 60\n```\n\n---\n\n## Thank you\nQuestions?");
   });
 
   it("keeps a part of a deck in its place, and the note's own headings", () => {
