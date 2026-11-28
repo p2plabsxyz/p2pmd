@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 
 import { buildMessages, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutSlideMarks } from "../ai-text.js";
 
-// His run, kept to try again: AI Chat listed the ten fastest animals, then
+// A real run, kept to try again: AI Chat listed the ten fastest animals, then
 // P2PMD's AI was asked for a table of them, and the note was made into a site.
 const FASTEST_ANIMALS = {
   memory: "\n\nThe user's recent activity across PeerSky apps (use as context when relevant):\n" +
@@ -115,7 +115,7 @@ describe("slides when asked for", () => {
   });
 });
 
-// He asked Local AI for slides and the deck came out wrong. The prompt's own
+// Local AI was asked for slides and the deck came out wrong. The prompt's own
 // example had no empty lines around its ---, and the slides view and Export
 // slides split only at a --- with an empty line on each side, so a deck
 // written like the example stayed one slide. A small model also numbers its

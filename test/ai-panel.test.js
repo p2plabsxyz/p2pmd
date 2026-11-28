@@ -35,9 +35,9 @@ describe("the panel's scroll boxes", () => {
 });
 
 describe("the panel once a run is done", () => {
-  // He asked for the input to close once the answer is done. It once dropped
-  // down by itself and people lost the status, Undo and Retry they were about
-  // to use, so those stay in a notice above the bar for a while.
+  // The input closes once the answer is done. It once dropped down by
+  // itself and people lost the status, Undo and Retry they were about to
+  // use, so those stay in a notice above the bar for a while.
   const done = generator.slice(generator.indexOf("// ---- Done, and in the note ----"), generator.indexOf("function offerRetry()"));
 
   function notice({ waiting = [], prompt = "" } = {}) {
@@ -168,8 +168,8 @@ describe("a model that repeats itself", () => {
   });
 });
 
-// He opened an old prompt in History while a run wrote a note: it went into
-// the note at once, and the run and what the note had were gone.
+// An old prompt opened in History while a run wrote a note went into the
+// note at once, and the run and what the note had were gone.
 describe("History during a run", () => {
   const history = generator.slice(generator.indexOf("// ---- History ----"), generator.indexOf("function genSessionId"));
   const use = history.slice(history.indexOf("function useFromHistory"), history.indexOf("function retryFromHistory"));
