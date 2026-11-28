@@ -178,6 +178,7 @@ P2PMD implements production-grade security measures:
 - **Rate Limiting**: DoS protection (5 room creations/min, 10 rehosts/min)
 - **CORS Policy**: Protocol-level origin validation prevents external API access
 - **Minimal Logging**: Sensitive data (keys, seeds) redacted from production logs
+- **Export PDF**: The Save dialog and the file it writes are PeerSky's ([`pdf-export-ipc.js`](./pdf-export-ipc.js)). It answers PeerSky's own P2P apps only, checks what they send, and shows one Save dialog at a time. The document prints sandboxed with scripts off
 - **Modern API**: Uses Electron's `protocol.handle()` with native Request/Response objects
 
 Before sealed copies, the desktop kept them in `rooms/` on the publish drive, each named after its note's key, so anyone with a link published from that drive could read every note and join the private ones. P2PMD now moves them to the drafts drive the first time it opens and deletes them there. A drive keeps its history, though, so whoever already has a link you published before can still read the copies written until then. Treat the notes from that time as shared with them, and start new ones for anything they should not see.
