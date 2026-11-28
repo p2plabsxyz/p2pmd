@@ -62,6 +62,7 @@ jobs:
           node --check layout.js
           node --check peers.js
           node --check pdf-export-ipc.js
+          node --check pdf-export-problem.js
           node --check p2p.js
 
       - name: Test suite

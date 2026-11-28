@@ -87,6 +87,7 @@ import {
 } from "./note-copies.js";
 import { canonicalNoteKey } from "./notes-transfer.js";
 import { fetchBytesWithTimeout } from "./fetch-bytes.js";
+import { pdfExportProblem } from "./pdf-export-problem.js";
 import {
   normalizePublishVisibility,
   publishDriveRequestUrl,
@@ -4044,9 +4045,17 @@ async function exportToPdf() {
   const html = await buildPdfHtml(markdownInput.value);
   const fileName = getExportFileName("pdf");
   if (window.peersky?.printToPdf) {
-    window.peersky.printToPdf(html, fileName).finally(() => {
-      if (exportMenu?.open) exportMenu.open = false;
-    });
+    // An export that made no PDF did nothing the person could see. They are
+    // told why now, a call that fails outright included.
+    let result;
+    try {
+      result = await window.peersky.printToPdf(html, fileName);
+    } catch {
+      result = { error: "failed" };
+    }
+    if (exportMenu?.open) exportMenu.open = false;
+    const problem = pdfExportProblem(result);
+    if (problem) alert(problem);
     return;
   }
   const blob = new Blob([html], { type: "text/html" });
