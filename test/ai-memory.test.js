@@ -10,6 +10,7 @@ import {
   memoryRecord,
   memoryNews,
   memoryKey,
+  dropRecordsBefore,
   readRecord,
   writeRecord,
   noteWords,
@@ -21,7 +22,15 @@ import {
 
 function memoryStorage() {
   const map = new Map();
-  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k), map };
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    map,
+    // As localStorage lists its keys.
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null
+  };
 }
 
 const NOTE = "# Fastest animals\n\n| Animal | Speed |\n| --- | --- |\n| Cheetah | 112 km/h |\n| Peregrine falcon | 389 km/h |\n\n## Cheetah\n\nThe cheetah is the fastest land animal. A cheetah sprints in short bursts.\n\n## Peregrine falcon\n\nThe falcon dives faster than any animal.";
@@ -191,5 +200,41 @@ describe("a question named in the suggestion", () => {
   it("is cut short at a word", () => {
     assert.equal(shortQuestion("How fast is a cheetah?"), "How fast is a cheetah");
     assert.equal(shortQuestion("Which animal is the fastest on land, and how fast can a cheetah sprint?"), "Which animal is the fastest on land, and how fast can a…");
+  });
+});
+
+describe("Clear memory in Settings", () => {
+  it("takes what every note keeps of the memory it used, when all of that is from before", () => {
+    const storage = memoryStorage();
+    const cleared = Date.parse("2026-11-18T12:00:00.000Z");
+    // Made at ten with the memory up to then: all of it is gone now.
+    writeRecord(storage, memoryKey("p2pmd", "hs://a"), RECORD);
+    writeRecord(storage, memoryKey("p2pmd"), RECORD);
+    // Made after the clear, with memory kept since.
+    const since = memoryRecord(null, { prompt: "A list of rivers", result: "# Rivers", usedUpTo: "2026-11-18T13:00:00.000Z", sessionId: "own-9" });
+    writeRecord(storage, memoryKey("p2pmd", "hs://b"), since);
+    // Another app's, a note itself, and one that no longer reads.
+    writeRecord(storage, memoryKey("peerpad"), RECORD);
+    storage.setItem("p2pmd-room-hs://a", "# Fastest animals");
+    storage.setItem(memoryKey("p2pmd", "hs://c"), "{no");
+
+    assert.equal(dropRecordsBefore(storage, "p2pmd", cleared), 3);
+    assert.equal(readRecord(storage, memoryKey("p2pmd", "hs://a")), null);
+    assert.equal(readRecord(storage, memoryKey("p2pmd")), null);
+    assert.equal(storage.getItem(memoryKey("p2pmd", "hs://c")), null);
+    assert.deepEqual(readRecord(storage, memoryKey("p2pmd", "hs://b")), since);
+    assert.deepEqual(readRecord(storage, memoryKey("peerpad")), RECORD);
+    assert.equal(storage.getItem("p2pmd-room-hs://a"), "# Fastest animals");
+    for (const [key, value] of storage.map) if (key.startsWith("p2pmd-ai-memory")) assert.doesNotMatch(value, /fastest animals/i);
+    assert.equal(dropRecordsBefore(storage, "p2pmd", cleared), 0);
+  });
+
+  it("does nothing when memory was never cleared, or the storage cannot be listed", () => {
+    const storage = memoryStorage();
+    writeRecord(storage, memoryKey("p2pmd", "hs://a"), RECORD);
+    for (const never of [0, -5, NaN, undefined, null, "now"]) assert.equal(dropRecordsBefore(storage, "p2pmd", never), 0);
+    assert.deepEqual(readRecord(storage, memoryKey("p2pmd", "hs://a")), RECORD);
+    assert.equal(dropRecordsBefore(null, "p2pmd", Date.now()), 0);
+    assert.equal(dropRecordsBefore({ getItem: () => null }, "p2pmd", Date.now()), 0);
   });
 });

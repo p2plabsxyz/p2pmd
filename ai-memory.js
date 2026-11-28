@@ -179,6 +179,32 @@ export function writeRecord(storage, key, record) {
   } catch { }
 }
 
+// Clear memory in Settings > AI / LLMs clears these records too: each holds
+// the prompts a note or page was made with and the memory it used, up to
+// `usedUpTo`. One whose memory is all from before the clear goes, in every
+// note of the app; one written since has newer memory and stays. `at` is
+// when memory was last cleared (window.llmMemory.clearedAt). Gives how many
+// went.
+export function dropRecordsBefore(storage, appId, at) {
+  if (!storage || !Number.isFinite(at) || at <= 0) return 0;
+  const base = memoryKey(appId);
+  const keys = [];
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (typeof key === "string" && (key === base || key.startsWith(base + ":"))) keys.push(key);
+    }
+  } catch { }
+  let dropped = 0;
+  for (const key of keys) {
+    const record = readRecord(storage, key);
+    if (record && time(record.usedUpTo) > at) continue;
+    writeRecord(storage, key, null);
+    dropped++;
+  }
+  return dropped;
+}
+
 // Newer entries that are about the note: from other apps (a note's own app
 // writes an entry for each of its runs, in every note, so those would make
 // every note on a topic ask about every other), not dismissed, where the

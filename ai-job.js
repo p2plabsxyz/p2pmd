@@ -114,6 +114,38 @@ export function writeJobs(storage, key, jobs) {
   }
 }
 
+// Every key of a storage that starts with `prefix` or is it. A storage that
+// cannot list its keys gives none.
+export function keysUnder(storage, prefix) {
+  const out = [];
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (typeof key === "string" && (key === prefix || key.startsWith(prefix + ":"))) out.push(key);
+    }
+  } catch { }
+  return out;
+}
+
+// Clear memory in Settings > AI / LLMs clears what Local AI kept here too:
+// the stopped runs of every note or page, with their prompts and the words
+// so far. PeerSky says when memory was last cleared (window.llmMemory
+// .clearedAt), and every stopped run that began before then goes, whenever
+// it stopped: its prompt is from before the clear. The run going now is
+// left to end. Gives how many went.
+export function dropStoppedBefore(storage, appId, at) {
+  if (!storage || !Number.isFinite(at) || at <= 0) return 0;
+  let dropped = 0;
+  for (const key of keysUnder(storage, jobsKey(appId))) {
+    const jobs = readJobs(storage, key);
+    const kept = jobs.stopped.filter((job) => (job.ts || job.endedAt) > at);
+    if (kept.length === jobs.stopped.length) continue;
+    dropped += jobs.stopped.length - kept.length;
+    writeJobs(storage, key, { running: jobs.running, stopped: kept });
+  }
+  return dropped;
+}
+
 // The same prompts, put as one string, so a run that finished can drop a
 // stopped one it ran again.
 function samePrompts(a, b) {

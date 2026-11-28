@@ -4,7 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { createJobStore, jobsKey, readJobs, cleanJob, stoppedText, recoverFree, MAX_STOPPED, STOPPED_DAYS } from "../ai-job.js";
+import { createJobStore, dropStoppedBefore, jobsKey, keysUnder, readJobs, cleanJob, stoppedText, recoverFree, MAX_STOPPED, STOPPED_DAYS } from "../ai-job.js";
 
 function memoryStorage({ full = false } = {}) {
   const map = new Map();
@@ -15,7 +15,10 @@ function memoryStorage({ full = false } = {}) {
       if (full && String(v).length > 400) throw new Error("QuotaExceededError");
       map.set(k, String(v));
     },
-    removeItem: (k) => map.delete(k)
+    removeItem: (k) => map.delete(k),
+    // As localStorage lists its keys.
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null
   };
 }
 
@@ -238,5 +241,81 @@ describe("what one note keeps of its runs", () => {
     assert.doesNotThrow(() => jobs.start(run("1")));
     assert.doesNotThrow(() => jobs.end("1", "done"));
     assert.deepEqual(jobs.list(), { running: null, stopped: [] });
+  });
+});
+
+describe("Clear memory in Settings", () => {
+  // Three notes' runs, kept as the page keeps them, at times a test picks.
+  function kept(storage, doc, { stoppedAt = [], running = null } = {}) {
+    let clock = 0;
+    const store = createJobStore(storage, jobsKey("p2pmd", doc), { now: () => clock, every: 0 });
+    stoppedAt.forEach((at, i) => {
+      clock = at;
+      store.start(run(`${doc || "one"}${i}`, { prompts: [`A secret plan ${doc} ${i}`], partial: "words so far" }));
+      clock = at + 5;
+      store.end(`${doc || "one"}${i}`, "stop");
+    });
+    if (running !== null) {
+      clock = running;
+      store.start(run(`${doc}run`, { prompts: ["Still going"] }));
+    }
+    return store;
+  }
+
+  it("takes the stopped runs of every note that began before it, prompts and words so far", () => {
+    const storage = memoryStorage();
+    kept(storage, "note-a", { stoppedAt: [1000, 2000] });
+    kept(storage, "note-b", { stoppedAt: [3000] });
+    kept(storage, "note-c", { stoppedAt: [9000] });
+    // Other things in the same storage: a note, PeerPad's runs, a look-alike key.
+    storage.setItem("p2pmd-room-note-a", "# My note");
+    storage.setItem("p2pmd-ai-jobs-old", JSON.stringify({ v: 1, running: null, stopped: [] }));
+    kept(storage, "", { stoppedAt: [1500] });
+    const peerpad = createJobStore(storage, jobsKey("peerpad"), { now: () => 1200, every: 0 });
+    peerpad.start(run("pad0"));
+    peerpad.end("pad0", "stop");
+
+    // Memory was cleared at 5000.
+    assert.equal(dropStoppedBefore(storage, "p2pmd", 5000), 4);
+    assert.equal(storage.getItem(jobsKey("p2pmd", "note-a")), null);
+    assert.equal(storage.getItem(jobsKey("p2pmd", "note-b")), null);
+    assert.equal(storage.getItem(jobsKey("p2pmd")), null);
+    assert.deepEqual(readJobs(storage, jobsKey("p2pmd", "note-c")).stopped.map((j) => j.id), ["note-c0"]);
+    for (const value of storage.map.values()) assert.doesNotMatch(value, /A secret plan note-[ab]|A secret plan {2}0/);
+    // Nothing else went.
+    assert.equal(storage.getItem("p2pmd-room-note-a"), "# My note");
+    assert.ok(storage.getItem("p2pmd-ai-jobs-old"));
+    assert.equal(readJobs(storage, jobsKey("peerpad")).stopped.length, 1);
+    // Asked again, nothing more goes.
+    assert.equal(dropStoppedBefore(storage, "p2pmd", 5000), 0);
+  });
+
+  it("goes by when a run began: one stopped since, with a prompt from before, goes too", () => {
+    const storage = memoryStorage();
+    let clock = 4000;
+    const store = createJobStore(storage, jobsKey("p2pmd", "n"), { now: () => clock, every: 0 });
+    store.start(run("early", { prompts: ["Asked before the clear"] }));
+    clock = 6000;
+    store.end("early", "stop");
+    clock = 7000;
+    store.start(run("late", { prompts: ["Asked after the clear"] }));
+    clock = 7500;
+    store.end("late", "error");
+    assert.equal(dropStoppedBefore(storage, "p2pmd", 5000), 1);
+    assert.deepEqual(store.list().stopped.map((j) => j.id), ["late"]);
+  });
+
+  it("leaves the run going now, and does nothing when memory was never cleared", () => {
+    const storage = memoryStorage();
+    const store = kept(storage, "n", { stoppedAt: [1000], running: 2000 });
+    for (const never of [0, -1, NaN, undefined, null, "5000"]) assert.equal(dropStoppedBefore(storage, "p2pmd", never), 0);
+    assert.equal(store.list().stopped.length, 1);
+    assert.equal(dropStoppedBefore(storage, "p2pmd", 5000), 1);
+    assert.equal(store.list().running?.id, "nrun");
+    assert.equal(store.list().stopped.length, 0);
+    // A storage that cannot list its keys, or none at all, breaks nothing.
+    assert.equal(dropStoppedBefore(null, "p2pmd", 5000), 0);
+    assert.equal(dropStoppedBefore({ getItem: () => null }, "p2pmd", 5000), 0);
+    assert.deepEqual(keysUnder({ length: 2, key: () => { throw new Error("no"); } }, "p2pmd-ai-jobs"), []);
   });
 });
