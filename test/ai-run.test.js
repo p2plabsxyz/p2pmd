@@ -103,6 +103,9 @@ describe("an answer that waits for another", () => {
     assert.equal(waitStatus({ waiting: { reason: "memory", ahead: 0 } }), "Waiting for another answer to finish");
     assert.equal(waitStatus({ waiting: { reason: "memory", ahead: 2 } }), "Waiting for another answer to finish (2 ahead)");
     assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0 } }), "Waiting: your devices are busy");
+    // A device gone quiet while it wrote the answer: said, with its name.
+    assert.equal(waitStatus({ waiting: { reason: "silent", ahead: 0, devices: [{ name: "Laptop" }] } }), "Laptop is not answering. Still trying.");
+    assert.equal(waitStatus({ waiting: { reason: "silent", ahead: 0 } }), "A device is not answering. Still trying.");
   });
 
   it("stops saying so once it may start", () => {
