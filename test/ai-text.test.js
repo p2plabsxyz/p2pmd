@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chooseMode, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
+import { chooseMode, modeFor, READ_VERBS, CHANGE_WORDS, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
 
 describe("what a prompt asks for", () => {
   it("writes a new note into an empty one", () => {
@@ -30,6 +30,59 @@ describe("what a prompt asks for", () => {
       assert.equal(chooseMode(prompt, "# Notes\n\n- one"), "question", prompt);
     }
     assert.equal(chooseMode("Thanks!", "# Notes"), "question");
+  });
+
+  // "Summarize this note in two sentences." replaced a 1,200 character note
+  // with its summary. The note changes only when a change to it is asked for.
+  const note = "# Bees\n\nBees pollinate a third of what we eat.\n\n## Threats\n\n- Pesticides\n- Habitat loss";
+
+  it("answers an ask that only reads the note in the panel: summarize, explain, list, count, find", () => {
+    for (const prompt of [
+      "Summarize this note in two sentences.", "summarise it", "Please summarize this", "Summary of the threats section",
+      "tl;dr", "Sum up the note", "Recap this for me", "Can you explain the second paragraph?", "Explain the second paragraph",
+      "List the people it names", "Count the words in each section", "Find the link to the docs", "Describe the tone of this note",
+      "Give me three title ideas", "Outline this note", "Check the spelling", "Show me the dates", "Tell me what is missing",
+      "Review this note", "Compare the two sections", "Name the main threats", "Which heading is longest",
+    ]) {
+      assert.equal(chooseMode(prompt, note), "question", prompt);
+      assert.equal(modeFor([prompt], note), "question", prompt);
+    }
+  });
+
+  it("changes the note when a change to it is asked for: rewrite, shorten, fix, translate, continue, add, slides, replace", () => {
+    for (const prompt of [
+      "Rewrite this in a formal tone", "Shorten this note", "Make it shorter", "Condense it to five bullets", "Fix the spelling",
+      "Please fix the typos", "Translate this to Spanish", "Translate the first section into French", "Continue writing",
+      "Add a table of contents", "Can you add a table?", "Make slides from this note", "Turn this into a checklist",
+      "Number the headings", "Put the dates in a table", "Replace the note with a summary", "Expand the threats section",
+    ]) {
+      assert.equal(chooseMode(prompt, note), "edit", prompt);
+    }
+  });
+
+  it("takes an ask that says where in the note the result goes as a change, whatever it starts with", () => {
+    for (const prompt of [
+      "Summarize this and put it at the top", "Summarize this note and add the summary to the end", "Write a summary at the top",
+      "tl;dr at the top", "Explain the second paragraph and add it below it", "List the action items at the end of the note",
+      "Find the dates and put them in the note", "Summarize it and replace the note",
+    ]) {
+      assert.equal(chooseMode(prompt, note), "edit", prompt);
+    }
+    // A question stays one, wherever it points.
+    assert.equal(chooseMode("What is at the top of the note?", note), "question");
+    assert.equal(chooseMode("Is the summary at the end of the note?", note), "question");
+  });
+
+  it("sent together, one change among asks makes the run a change", () => {
+    assert.equal(modeFor(["Summarize this", "List the threats"], note), "question");
+    assert.equal(modeFor(["Summarize this", "Fix the spelling"], note), "edit");
+    assert.equal(modeFor(["Summarize this"], ""), "new");
+  });
+
+  it("keeps the two word lists apart: no word both reads and changes", () => {
+    for (const word of READ_VERBS) assert.equal(CHANGE_WORDS.includes(word), false, word);
+    for (const word of ["summarize", "explain", "list", "count", "find"]) assert.ok(READ_VERBS.includes(word), word);
+    for (const word of ["rewrite", "shorten", "fix", "translate", "continue", "add", "replace", "make"]) assert.ok(CHANGE_WORDS.includes(word), word);
   });
 });
 

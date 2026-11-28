@@ -2,25 +2,65 @@
 // without one: what a prompt asks for, what a streamed answer says, and what
 // an error tells a person.
 
-const EDIT_KEYWORDS = /\b(add|edit|modify|change|update|rewrite|improve|fix|remove|delete|replace|insert|make|create|write|put|include|move|merge|split|format|restructure|reorganize|shorten|expand|extend|summarize|translate|convert|transform|rephrase|paraphrase|simplify|elaborate|proofread|correct|revise|refine|polish|enhance|optimize|beautify|clean|append|prepend|swap|rename|number|bold|italicize|underline|highlight|indent|dedent|wrap|unwrap|generate|compose|draft|outline|list|table|heading|title|section|paragraph|sentence|bullet|link|image|code|block|quote|style|theme|tone|voice)\b/i;
+// What a prompt does to a note that has text in it. The note changes only
+// when the person asks for a change to it. Everything else is answered in
+// the panel, where Insert into note puts it in when they want it there:
+// "Summarize this note" once replaced the note with its summary.
+//
+// 1. A question is answered: it starts with a question word, or with is,
+//    are, does and the like and has a question mark.
+// 2. An ask that says where in the note the result goes is a change:
+//    "Summarize this and put it at the top", "add it to the note".
+// 3. An ask that only reads the note is answered: summarize, explain, list,
+//    count, find and the like, as its first word.
+// 4. An ask with a word for changing text is a change: rewrite, shorten,
+//    fix, translate, continue, add, make slides, replace...
+// 5. Anything else is answered.
 
-// "What is the title?" or "How many items are in the list?" names a title
-// or a list, but asks something. Taken as an edit, the answer replaced the
-// note. "Do a summary" asks for one, so do and the like count only with a
-// question mark; "Can you add a table?" asks for an edit.
-const QUESTION_WORD = /^(what|why|how|who|whom|whose|when|where|which)\b/i;
+// Rule 1.
+const QUESTION_WORD = /^(what|what's|whats|why|how|who|who's|whom|whose|when|where|which)\b/i;
 const QUESTION_VERB = /^(is|are|was|were|does|do|did|has|have|had)\b/i;
 
-export function isEditRequest(prompt) {
-  return EDIT_KEYWORDS.test(String(prompt || "").toLowerCase().trim());
+// Said before the ask itself, and not part of it.
+const POLITE = /^(?:(?:please|pls|kindly|now|ok|okay|hey|hi|and|then|also|just|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go ahead and)[\s,]+)+/i;
+
+// Rule 2: where in the note it goes.
+const INTO_NOTE = new RegExp([
+  "\\b(?:put|add|insert|append|prepend|place|paste|write|include|keep|save|move|turn)\\b[^.?!]{0,80}\\b(?:(?:at|to|on|near) the (?:top|bottom|end|start|beginning)|(?:in|into|to|inside) (?:the|this|my) (?:note|document|doc|page|draft)|(?:above|below|under|after|before) (?:the|this|that|it|each|every)\\b|here\\b)",
+  "\\b(?:at|to) the (?:top|bottom|end|start|beginning)(?: of (?:the|this|my) (?:note|document|doc|page|draft))?\\s*[.!]?$",
+  "\\b(?:replace|overwrite|swap) (?:the|this|my|it)\\b",
+  "\\b(?:into|as) (?:the|this|my) (?:note|document|doc|draft)\\b",
+  "\\binstead of (?:the|this|my) (?:note|text|document|doc|draft)\\b"
+].join("|"), "i");
+
+// Rule 3: asks that read the note and leave it alone.
+export const READ_VERBS = Object.freeze(["summarize", "summarise", "summary", "sum up", "recap", "tl;dr", "tldr", "explain", "describe", "list", "count", "find", "show", "tell", "give", "name", "identify", "check", "compare", "analyze", "analyse", "review", "critique", "rate", "outline", "extract", "quote", "read", "look", "search", "say", "answer", "define", "guess", "suggest", "recommend"]);
+const READS = new RegExp("^(?:" + READ_VERBS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![\\p{L}\\p{N}])", "iu");
+
+// Rule 4: words for changing text. Nouns for parts of a note (list, table,
+// heading, section) are not among them: "List the people it names" and
+// "Explain the second paragraph" change nothing.
+export const CHANGE_WORDS = Object.freeze(["add", "edit", "modify", "change", "update", "rewrite", "reword", "improve", "fix", "remove", "delete", "drop", "cut", "trim", "replace", "insert", "make", "create", "write", "put", "include", "move", "merge", "split", "format", "reformat", "restructure", "reorganize", "reorder", "sort", "shorten", "condense", "tighten", "expand", "extend", "lengthen", "continue", "finish", "complete", "translate", "convert", "transform", "turn", "rephrase", "paraphrase", "simplify", "elaborate", "proofread", "correct", "revise", "refine", "polish", "enhance", "optimize", "beautify", "clean", "tidy", "append", "prepend", "swap", "rename", "number", "bold", "italicize", "underline", "highlight", "indent", "dedent", "wrap", "unwrap", "generate", "compose", "draft", "capitalize", "lowercase", "uppercase", "do"]);
+const CHANGES = new RegExp("\\b(?:" + CHANGE_WORDS.join("|") + ")\\b", "i");
+
+function ask(prompt) {
+  return String(prompt || "").trim().replace(/[‘’]/g, "'");
 }
 
 export function isQuestion(prompt) {
-  const text = String(prompt || "").trim();
+  const text = ask(prompt);
   return QUESTION_WORD.test(text) || (QUESTION_VERB.test(text) && text.includes("?"));
 }
 
-// "new" writes a note in an empty one, "edit" rewrites the note, and
+// Whether a prompt asks for a change to the note (rules 2 to 4).
+export function isEditRequest(prompt) {
+  const text = ask(prompt).replace(POLITE, "");
+  if (INTO_NOTE.test(text)) return true;
+  if (READS.test(text)) return false;
+  return CHANGES.test(text);
+}
+
+// "new" writes a note in an empty one, "edit" changes the note, and
 // "question" answers in the panel and leaves the note as it is.
 export function chooseMode(prompt, draft) {
   if (!String(draft || "").trim()) return "new";
