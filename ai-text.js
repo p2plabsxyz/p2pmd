@@ -147,7 +147,119 @@ export function errorText(error) {
   if (/^The (request|pipeline) took too long/.test(message)) return "The model took too long. The device running it may be busy or slow.";
   // The engine's words come with llama.cpp's own log lines after them.
   if (/^llama\.cpp stopped/.test(message)) return "The model stopped while it was writing.";
+  // PeerSky's words for too much to read are AI Chat's ("this chat", "fewer
+  // files"): here it is the note.
+  if (/^This chat is more than the model can read at once/.test(message)) return NOTE_TOO_LONG;
   return message;
+}
+
+export const NOTE_TOO_LONG = "This note is more than the model can read at once. Select the part to change, then ask again.";
+
+// A question about a note longer than the model reads at once is answered
+// from the parts of the note that bear on it. A note of 5,000 words could
+// not be asked about at all: the whole of it went with every question, and
+// the model refused it.
+//
+// The answer to a question is short, so a long note leaves it this many
+// tokens and takes the rest of what the model reads.
+export const NOTE_ANSWER_TOKENS = 1536;
+const NOTE_OVERHEAD_TOKENS = 700;
+// Characters a token stands for, on the careful side.
+const CHARS_PER_TOKEN = 3;
+const MIN_NOTE_ROOM = 2000;
+
+/**
+ * How many characters of a note fit with a question: what the model reads
+ * at once, less the answer, the question's own words and what else goes
+ * with it (`used` characters, such as memory).
+ */
+export function noteRoom(contextTokens, { answerTokens = NOTE_ANSWER_TOKENS, used = 0 } = {}) {
+  const context = Number.isInteger(contextTokens) && contextTokens >= 512 ? contextTokens : 8192;
+  const room = (context - answerTokens - NOTE_OVERHEAD_TOKENS) * CHARS_PER_TOKEN - Math.max(0, used);
+  return Math.max(MIN_NOTE_ROOM, Math.floor(room));
+}
+
+const ASK_WORD = /[\p{L}\p{N}]{3,}/gu;
+const ASK_COMMON = new Set("the and for are was were what when where which who whom whose why how does did this that these those with from about into note notes document say says tell list name give many much there their have has had not you your can could would should".split(" "));
+
+function askWords(text) {
+  const out = new Set();
+  for (const word of String(text || "").toLowerCase().match(ASK_WORD) || []) {
+    if (!ASK_COMMON.has(word)) out.add(word.length > 4 && word.endsWith("s") ? word.slice(0, -1) : word);
+  }
+  return out;
+}
+
+const LEFT_OUT = "[…]";
+
+/**
+ * The note as it goes with a question: whole when it fits in `room`
+ * characters, else its opening lines and the parts that share words with
+ * the question, in the note's own order, each under its heading, with
+ * [...] where something was left out. With no part that shares a word, its
+ * start and its end. { text, cut }
+ */
+export function noteForQuestion(question, note, room) {
+  const text = String(note || "");
+  const max = Math.max(MIN_NOTE_ROOM, Math.floor(Number(room) || 0));
+  if (text.length <= max) return { text, cut: false };
+  // Paragraphs, each knowing the heading it stands under.
+  const parts = [];
+  let heading = -1;
+  for (const raw of text.split(/\n{2,}/)) {
+    const body = raw.replace(/\s+$/, "");
+    if (!body.trim()) continue;
+    const isHeading = /^#{1,6}\s/.test(body) && !body.includes("\n");
+    parts.push({ body, heading: isHeading ? -1 : heading, score: 0 });
+    if (isHeading) heading = parts.length - 1;
+  }
+  const asked = askWords(question);
+  for (const part of parts) {
+    const words = askWords(part.body);
+    for (const word of asked) if (words.has(word)) part.score++;
+    // A heading that matches counts for what stands under it too.
+  }
+  for (const part of parts) if (part.heading >= 0 && parts[part.heading].score) part.score += parts[part.heading].score;
+  const take = new Set();
+  let used = 0;
+  const add = (index) => {
+    if (take.has(index)) return true;
+    const part = parts[index];
+    const head = part.heading >= 0 && !take.has(part.heading) ? parts[part.heading] : null;
+    const size = part.body.length + 2 + (head ? head.body.length + 2 : 0) + LEFT_OUT.length + 2;
+    if (used + size > max) return false;
+    if (head) take.add(part.heading);
+    take.add(index);
+    used += size;
+    return true;
+  };
+  // What the note is: its first lines.
+  let opening = 0;
+  for (let i = 0; i < parts.length && opening < 500; i++) {
+    if (!add(i)) break;
+    opening += parts[i].body.length;
+  }
+  const byScore = parts.map((part, index) => ({ index, score: part.score })).filter((p) => p.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  if (byScore.length) {
+    for (const { index } of byScore) add(index);
+  } else {
+    // Nothing shares a word with the question: the start, then the end.
+    for (let i = 0; i < parts.length && used < max / 2; i++) if (!add(i)) break;
+    for (let i = parts.length - 1; i >= 0; i--) if (!add(i)) break;
+  }
+  const out = [];
+  let last = -1;
+  for (const index of [...take].sort((a, b) => a - b)) {
+    if (index !== last + 1) out.push(LEFT_OUT);
+    out.push(parts[index].body);
+    last = index;
+  }
+  if (last !== parts.length - 1) out.push(LEFT_OUT);
+  // One paragraph alone can be longer than everything: cut it.
+  let joined = out.join("\n\n");
+  if (joined.length > max + 200) joined = joined.slice(0, max).trimEnd() + "…";
+  return { text: joined, cut: true };
 }
 
 // Errors that the AI settings fix: no model yet, AI turned off, a model that
@@ -628,7 +740,7 @@ export const EDIT_SLIDES = SLIDES_RULES;
 // were asked for, or the note being edited is slides: told of "---" for
 // everything, a model put it between the parts of a table or a page, and the
 // note turned into slides.
-export function buildMessages(mode, prompt, draft, memCtx = "", { slides = false } = {}) {
+export function buildMessages(mode, prompt, draft, memCtx = "", { slides = false, parts = false } = {}) {
   let systemContent, userContent;
   if (mode === "edit") {
     systemContent = "You are a document editor. Apply the user's edit instruction to the draft below. Return ONLY the complete updated document. Do not add explanations, commentary, or any text outside the document.";
@@ -636,7 +748,10 @@ export function buildMessages(mode, prompt, draft, memCtx = "", { slides = false
     userContent = "Edit instruction: " + prompt + "\n\nDocument:\n" + draft;
   } else if (mode === "question") {
     systemContent = "The user has a document and wants to ask a question. Answer the question concisely. Do NOT include or repeat the document in your response.";
-    userContent = "Question: " + prompt + "\n\nDocument for context:\n" + draft;
+    // parts: the document is longer than can be read at once, and these are
+    // its parts that bear on the question (noteForQuestion).
+    if (parts) systemContent += " The document is long: you get the parts of it that match the question, with […] where the rest was left out. If they do not have the answer, say so.";
+    userContent = "Question: " + prompt + (parts ? "\n\nParts of the document:\n" : "\n\nDocument for context:\n") + draft;
   } else {
     systemContent = "You write the document the user asks for, as a Markdown note. Return ONLY the document itself, ready to use: no introduction before it, no notes or offers after it, and no code fence around it. Write it in Markdown, not as HTML, unless the user asks for code.";
     if (slides) systemContent += "\n\n" + NEW_SLIDES;

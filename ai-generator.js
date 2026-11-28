@@ -21,7 +21,7 @@ import {
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES } from "./ai-text.js";
+import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
 import { streamChat, whenSent, combinePrompts, waitStatus } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
@@ -1161,6 +1161,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   let output = "";
   let failure = null;
   let memory = null;
+  // The note as a question about it took it: cut when it is a long one.
+  let fitted = null;
   // A runaway loop in the answer, which stops it at once.
   let loop = null;
   let checkedAt = 0;
@@ -1182,11 +1184,18 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     const partOnly = !!scope && scope.kind !== "note";
     memory = scope && !news ? null : await buildMemoryContext();
     const memText = (scope ? "" : memory?.text || "") + (news ? newsContext(news) : "");
+    // A question about a note longer than the model reads at once goes
+    // with the parts of the note that bear on it (ai-text.js).
+    if (mode === "question") {
+      let contextTokens;
+      try { contextTokens = (await window._llmBridge?.modelInfo?.(current.model === undefined ? undefined : { model: current.model }))?.contextTokens; } catch {}
+      fitted = noteForQuestion(prompt, source, noteRoom(contextTokens, { used: memText.length }));
+    }
     const messages = scope && scope.kind !== "note"
       ? editMessages(prompt, part, memText, { heading: scope.kind === "heading", slides: slides ? EDIT_SLIDES : "" })
-      : buildMessages(mode, prompt, source, memText, { slides });
+      : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { slides, parts: fitted?.cut === true });
     if (!controller.signal.aborted) {
-      const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : 4096 };
+      const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };
       if (current.model !== undefined) args.model = current.model;
       // The reasoning only says the model is at work: the note never gets it.
       await streamChat(args, controller.signal, (value) => {
@@ -1381,7 +1390,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     let wrote = "";
     if (mode === "question") {
       showAnswer(output);
-      setStatus("Done. The note was not changed.", "done");
+      setStatus(fitted?.cut ? "Done. This note is longer than the model reads at once, so it read the parts that match your question. The note was not changed." : "Done. The note was not changed.", "done");
     } else if (!held.kept || markdownInput.value !== base) {
       // Someone wrote in the note meanwhile: replacing it would lose that.
       showAnswer(output, "Not in the note");

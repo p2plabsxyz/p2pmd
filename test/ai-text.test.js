@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chooseMode, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages } from "../ai-text.js";
+import { chooseMode, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
 
 describe("what a prompt asks for", () => {
   it("writes a new note into an empty one", () => {
@@ -201,5 +201,76 @@ describe("what a model says around a document", () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
     assert.match(source, /if \(mode === "new"\) text = withoutChatter\(text, \{ final: false \}\);/);
     assert.match(source, /if \(mode === "new"\) output = withoutChatter\(output\)\.trim\(\);/);
+  });
+});
+
+// A note of 5,300 words, and a question about its last line: "This chat is
+// more than the model can read at once. Start a new chat, or send fewer or
+// shorter files." The whole note went with every question.
+describe("a question about a long note", () => {
+  const section = (name, n) => `## ${name}, part ${n}\n\n` + Array.from({ length: 4 }, (_, i) => `The ${name.toLowerCase()} of part ${n} has paragraph ${i + 1}. `.repeat(12).trim()).join("\n\n");
+  const long = ["# A long field guide", "Notes from a year of walks.", ...Array.from({ length: 30 }, (_, i) => section(["Rivers", "Mountains", "Forests"][i % 3], i + 1)), "## The one fact that matters", "The ferry to Skerry Island leaves at 7:40 every morning from pier nine."].join("\n\n");
+
+  it("leaves room for the note: what the model reads, less a short answer", () => {
+    assert.equal(noteRoom(8192), (8192 - NOTE_ANSWER_TOKENS - 700) * 3);
+    assert.equal(noteRoom(undefined), noteRoom(8192));
+    assert.ok(noteRoom(32768) > noteRoom(8192));
+    // What else goes with the question takes from it, never below a floor.
+    assert.equal(noteRoom(8192, { used: 1000 }), noteRoom(8192) - 1000);
+    assert.equal(noteRoom(512), 2000);
+  });
+
+  it("sends a note that fits whole, as before", () => {
+    assert.deepEqual(noteForQuestion("What is this?", "# Trip\n\nFour nights in Lisbon.", noteRoom(8192)), { text: "# Trip\n\nFour nights in Lisbon.", cut: false });
+    const [, user] = buildMessages("question", "What is this?", "# Trip", "");
+    assert.equal(user.content, "Question: What is this?\n\nDocument for context:\n# Trip");
+  });
+
+  it("sends the parts of a long note that bear on the question, under its opening lines", () => {
+    const room = noteRoom(8192);
+    assert.ok(long.length > room * 1.5);
+    const fit = noteForQuestion("When does the ferry to Skerry Island leave, and from which pier?", long, room);
+    assert.equal(fit.cut, true);
+    assert.ok(fit.text.length <= room + 200);
+    assert.ok(fit.text.startsWith("# A long field guide\n\nNotes from a year of walks."));
+    assert.ok(fit.text.endsWith("## The one fact that matters\n\nThe ferry to Skerry Island leaves at 7:40 every morning from pier nine."));
+    assert.ok(fit.text.includes("[…]"));
+    // A section's heading counts for what stands under it, and comes with it.
+    const rivers = noteForQuestion("What does it say about rivers?", long, room);
+    assert.match(rivers.text, /## Rivers, part 1\n\nThe rivers of part 1 has paragraph 1\./);
+    assert.doesNotMatch(rivers.text, /## Mountains/);
+    assert.ok(rivers.text.length <= room + 200);
+  });
+
+  it("with nothing that shares a word with the question, sends the start and the end", () => {
+    const fit = noteForQuestion("zzz qqq", long, noteRoom(8192));
+    assert.equal(fit.cut, true);
+    assert.ok(fit.text.startsWith("# A long field guide"));
+    assert.ok(fit.text.includes("pier nine"));
+    assert.ok(fit.text.length <= noteRoom(8192) + 200);
+    // One paragraph longer than everything is cut, never sent whole.
+    const wall = noteForQuestion("anything", "word ".repeat(20000), 3000);
+    assert.equal(wall.cut, true);
+    assert.ok(wall.text.length <= 3300);
+  });
+
+  it("tells the model it has parts of the note, and to say so when they lack the answer", () => {
+    const [system, user] = buildMessages("question", "When does the ferry leave?", "## The one fact\n\nAt 7:40.", "", { parts: true });
+    assert.match(system.content, /The document is long: you get the parts of it that match the question/);
+    assert.match(system.content, /If they do not have the answer, say so\./);
+    assert.equal(user.content, "Question: When does the ferry leave?\n\nParts of the document:\n## The one fact\n\nAt 7:40.");
+  });
+
+  it("says a note is too long in a note's words, not a chat's", () => {
+    assert.equal(errorText(new Error("Error invoking remote method 'llm-chat-stream': Error: This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.")), NOTE_TOO_LONG);
+    assert.equal(NOTE_TOO_LONG, "This note is more than the model can read at once. Select the part to change, then ask again.");
+  });
+
+  it("is what the page does for a question, with a shorter answer and a line that says so", async () => {
+    const page = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.ok(page.includes("fitted = noteForQuestion(prompt, source, noteRoom(contextTokens, { used: memText.length }));"));
+    assert.ok(page.includes("buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { slides, parts: fitted?.cut === true });"));
+    assert.ok(page.includes("maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };"));
+    assert.ok(page.includes("so it read the parts that match your question. The note was not changed."));
   });
 });
