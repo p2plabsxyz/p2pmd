@@ -765,12 +765,13 @@ export function withoutChatter(text, { original = "", final = true } = {}) {
 // only --- on it and an empty line on each side. The model is told that
 // very format. The old example put no empty lines around the ---, and a
 // deck written like it stayed one long slide.
-// The shape of a deck, shown with [ ] where the words go: a sample with
-// real sentences in it ("Speaker notes: Say who you are.") was copied into
-// notes by a small model. A placeholder copied anyway is taken out of what
-// the model wrote (withoutPlaceholders).
-const SLIDE_PLACEHOLDERS = ["title", "one line about it", "heading", "point", "last heading", "closing line"];
-const SLIDES_SHAPE = "# [title]\n\n[one line about it]\n\n---\n\n## [heading]\n\n- [point]\n- [point]\n\n---\n\n## [last heading]\n\n[closing line]";
+// A sample deck shows the format better than rules alone: without one a
+// small model wrote fewer slides than asked. Its lines say what goes where
+// and nothing else, and it has no speaker notes: "Speaker notes: Say who
+// you are." was copied into notes. A line of the sample copied as it
+// stands is taken out of what the model wrote (withoutPlaceholders).
+const SAMPLE_LINES = ["One line about it", "- A short point", "- Another short point"];
+const SLIDES_SAMPLE = "# Title of the talk\n\nOne line about it\n\n---\n\n## First point\n\n- A short point\n- Another short point\n\n---\n\n## Thank you\n\nQuestions?";
 const SLIDES_RULES =
   "Write presentation slides in Markdown, in this exact format:\n" +
   "- Between two slides, a line with only --- on it, with an empty line before it and an empty line after it.\n" +
@@ -778,14 +779,14 @@ const SLIDES_RULES =
   "- A slide is short: its heading, then at most five bullet points or two short sentences.\n" +
   "- What the speaker says may go at the end of its slide, in a comment that starts with <!-- Speaker notes: and ends with -->. Leave the comment out when there is nothing to say.\n" +
   "- No front matter, and no code fence around the slides.\n" +
-  "The shape of a deck, with [ ] where your own words go. Never write the brackets or the words inside them:\n\n" + SLIDES_SHAPE;
+  "Example of the format only. Write your own words, never these:\n\n" + SLIDES_SAMPLE;
 
-const PLACEHOLDER_LINE = new RegExp("^[ \\t]*(?:#{1,6}[ \\t]+|[-*+][ \\t]+)?\\[(?:" + SLIDE_PLACEHOLDERS.join("|") + ")\\][ \\t]*$", "i");
+const PLACEHOLDER_LINE = new RegExp("^[ \\t]*(?:" + SAMPLE_LINES.map((l) => l.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")).join("|") + ")[ \\t]*$", "i");
 // The line the old sample had, which notes written before may still get
 // back from a model that saw it in the note.
 const OLD_SAMPLE_LINE = /^[ \t]*<!--\s*Speaker notes:\s*Say who you are\.?\s*-->[ \t]*$/i;
 
-/** What a model wrote for slides, without a placeholder of the prompt's shape copied as it stood. */
+/** What a model wrote for slides, without a line of the prompt's sample copied as it stood. */
 export function withoutPlaceholders(text) {
   const lines = String(text ?? "").split("\n");
   const kept = lines.filter((line) => !PLACEHOLDER_LINE.test(line) && !OLD_SAMPLE_LINE.test(line));

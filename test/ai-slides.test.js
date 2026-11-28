@@ -133,19 +133,16 @@ describe("slides the way the slides view splits them", () => {
     assert.ok(source.includes("const slideDelimiters = /\\n\\n---\\n\\n|^---\\n\\n|\\n\\n---$|^<!-- slide -->$/gm;"));
   });
 
-  it("tells the model the exact format, with a shape that splits and no sentence it could copy", () => {
+  it("tells the model the exact format, with a sample that splits and has no speaker notes to copy", () => {
     const [system] = buildMessages("new", "Make slides about bees", "", "", { slides: true });
     assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
-    const mark = "Never write the brackets or the words inside them:\n\n";
-    const shape = system.content.slice(system.content.indexOf(mark) + mark.length);
-    assert.deepEqual(slidesOf(shape).map((s) => s.split("\n")[0]), ["# [title]", "## [heading]", "## [last heading]"]);
-    // Every line of the shape is a rule mark or a placeholder in brackets:
-    // nothing reads as a slide's own words.
-    for (const line of shape.split("\n").filter((l) => l.trim() && l.trim() !== "---")) {
-      assert.match(line, /^(?:#{1,2} |- )?\[[a-z ]+\]$/, line);
-    }
-    // The sample sentence a small model copied into notes is gone.
-    assert.doesNotMatch(system.content, /Say who you are|Title of the talk|Thank you|Questions\?/);
+    const mark = "Example of the format only. Write your own words, never these:\n\n";
+    const sample = system.content.slice(system.content.indexOf(mark) + mark.length);
+    assert.deepEqual(slidesOf(sample).map((s) => s.split("\n")[0]), ["# Title of the talk", "## First point", "## Thank you"]);
+    assert.equal(toSlides(sample), "# Title of the talk\n\n---\n\n## First point\n\n---\n\n## Thank you\n\nQuestions?");
+    // The sentence a small model copied into notes is gone, from a new deck and an edit.
+    assert.doesNotMatch(system.content, /Say who you are/);
+    assert.doesNotMatch(sample, /Speaker notes/);
     const [edit] = buildMessages("edit", "Make it slides", "# Bees", "", { slides: true });
     assert.doesNotMatch(edit.content, /Say who you are/);
   });
@@ -153,15 +150,15 @@ describe("slides the way the slides view splits them", () => {
   // "Rewrite the selected text" in a slides note came back with
   // "<!-- Speaker notes: Say who you are. -->" in it: the prompt's own
   // sample line.
-  it("takes a placeholder copied from the shape, and the old sample line, out of what the model wrote", () => {
-    const copied = "# Bees\n\n[one line about it]\n\n---\n\n## [heading]\n\n- [point]\n- They pollinate\n\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## Thanks\n\n[closing line]";
+  it("takes a line copied from the sample, and the old sample line, out of what the model wrote", () => {
+    const copied = "# Bees\n\nOne line about it\n\n---\n\n## Why they matter\n\n- A short point\n- They pollinate\n- Another short point\n\n<!-- Speaker notes: Say who you are. -->\n\n---\n\n## Thanks\n\nQuestions?";
     const clean = withoutPlaceholders(copied);
-    assert.doesNotMatch(clean, /\[(?:title|one line about it|heading|point|last heading|closing line)\]|Say who you are/);
+    assert.doesNotMatch(clean, /One line about it|A short point|Another short point|Say who you are/);
     assert.match(clean, /# Bees/);
     assert.match(clean, /- They pollinate/);
-    assert.doesNotMatch(toSlides(copied), /\[point\]|\[closing line\]|Say who you are/);
-    // A person's own brackets, links and speaker notes stay.
-    const own = "# Plan\n\n- [ ] buy seeds\n- [docs](https://example.com)\n- [point] of no return\n\n<!-- Speaker notes: Say hello. -->";
+    assert.doesNotMatch(toSlides(copied), /A short point|One line about it|Say who you are/);
+    // A person's own lines, links and speaker notes stay.
+    const own = "# Plan\n\n- [ ] buy seeds\n- A short point about bees\n- One line about it, and more\n\n<!-- Speaker notes: Say hello. -->";
     assert.equal(withoutPlaceholders(own), own);
     assert.equal(withoutPlaceholders("no change"), "no change");
   });
