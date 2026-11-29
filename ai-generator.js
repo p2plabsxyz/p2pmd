@@ -27,7 +27,7 @@ import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
 import { createJobStore, dropStoppedBefore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
 import { findLoop, LOOP_CHECK_CHARS, LOOP_STOPPED } from "./ai-loop.js";
-import { CONTEXT_ENTRIES, dropRecordsBefore, memoryContext, newsContext, memoryRecord, memoryKey, readRecord, writeRecord, memoryNews } from "./ai-memory.js";
+import { CONTEXT_ENTRIES, askDevices, devicesContext, dropRecordsBefore, memoryContext, newsContext, memoryRecord, memoryKey, readRecord, writeRecord, memoryNews } from "./ai-memory.js";
 import { historyRows, promptLine, resultOf, useBlocked } from "./ai-history.js";
 
 const APP_ID = "p2pmd";
@@ -508,12 +508,15 @@ function relTime(ts) {
 }
 
 // The latest of AI memory as the run's context, and the newest entry's time,
-// which the note keeps so later entries can be told apart as new. Null with
-// memory off.
-async function buildMemoryContext() {
+// which the note keeps so later entries can be told apart as new, with what
+// the person's other devices remember about what it was asked (ai-memory.js
+// askDevices). Null with memory off.
+async function buildMemoryContext(prompt = "") {
   if (!(await memoryEnabled())) return null;
   try {
-    return memoryContext(await window.llmMemory.list({ limit: CONTEXT_ENTRIES }));
+    const [entries, items] = await Promise.all([window.llmMemory.list({ limit: CONTEXT_ENTRIES }), askDevices(window.llmMemory, prompt)]);
+    const context = memoryContext(entries);
+    return { ...context, text: context.text + devicesContext(items) };
   } catch {
     return { text: "", newest: "" };
   }
@@ -1182,7 +1185,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     // note, and a small model wrote the chats into the note instead. News
     // picked for an update of the note still goes along.
     const partOnly = !!scope && scope.kind !== "note";
-    memory = scope && !news ? null : await buildMemoryContext();
+    memory = scope && !news ? null : await buildMemoryContext(prompt);
     const memText = (scope ? "" : memory?.text || "") + (news ? newsContext(news) : "");
     // A question about a note longer than the model reads at once goes
     // with the parts of the note that bear on it (ai-text.js).
