@@ -196,6 +196,16 @@ describe("slides the way the slides view splits them", () => {
     assert.equal(toSlides("Agenda\n---\n- Coffee\n- Tea\n\n---\n\n# End", { original: note }), "Agenda\n---\n- Coffee\n- Tea\n\n---\n\n# End");
   });
 
+  // A small model wrote "<!-- Speaker notes: -->" under slides it had
+  // nothing to say about, and they stayed in the note.
+  it("drops speaker notes with nothing in them, and keeps the ones that say something", () => {
+    const answer = "# Bees\n\n- They make honey\n\n<!-- Speaker notes: -->\n\n---\n\n## Hives\n\n- Wax\n\n<!-- Speaker notes: Show the hive photo. -->\n\n---\n\n## Thanks\n\n<!--Presenter notes:...-->\n**Speaker notes:** ...";
+    assert.equal(toSlides(answer), "# Bees\n\n- They make honey\n\n---\n\n## Hives\n\n- Wax\n\n<!-- Speaker notes: Show the hive photo. -->\n\n---\n\n## Thanks");
+    // The note's own empty notes stay as it had them.
+    const part = "## Plan\n\n- One\n\n<!-- Speaker notes: -->";
+    assert.equal(toSlides("## Plan\n\n- One\n- Two\n\n<!-- Speaker notes: -->", { original: part, whole: false }), "## Plan\n\n- One\n- Two\n\n<!-- Speaker notes: -->");
+  });
+
   it("puts notes on a slide of their own with the slide before, and drops a slide said twice", () => {
     const looped = "# Q3\n- Grow\n\n---\n<!-- Speaker notes: Targets. -->\n\n---\n# Q3\n- Grow\n\n---\n# Risks\n- Delays";
     assert.deepEqual(slidesOf(toSlides(looped)), ["# Q3\n- Grow\n\n<!-- Speaker notes: Targets. -->", "# Risks\n- Delays"]);
