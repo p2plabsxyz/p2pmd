@@ -20,12 +20,17 @@
 // drive does not take it.
 
 import { p2pmdNoteHeading, p2pmdNoteTitle } from "./note-title.js";
-import { canonicalNoteKey, isPrivateNoteKey } from "./notes-transfer.js";
-
-const ROOM_STATE_PREFIX = "p2pmd-room-";
-const ROOM_CONTENT_PREFIX = "p2pmd-room-content-";
-// Kept under the same prefix as the room states, and never one of them.
-const NOT_ROOM_STATES = [ROOM_CONTENT_PREFIX, "p2pmd-room-line-attributions-", "p2pmd-room-local-line-attributions-"];
+import {
+  ROOM_CONTENT_PREFIX,
+  canonicalNoteKey,
+  isHosted,
+  isPrivateNoteKey,
+  readContent,
+  readRoomStates,
+  safeGet,
+  safeSet,
+  writeState,
+} from "./notes-transfer.js";
 
 // The longest name a note can be asked for by, as the agent's tools take it.
 export const MAX_NOTE_NAME = 120;
@@ -166,86 +171,10 @@ export async function writeAgentNote(storage, noteKey, text, { drive, now = Date
   return { ok: true };
 }
 
-// Each note once, by its hs:// key, with the newest state stored for it. A
-// state is written under the key with and without hs://, and either is the
-// same note.
-function readRoomStates(storage) {
-  const states = new Map();
-  for (const name of storageKeys(storage)) {
-    if (!name.startsWith(ROOM_STATE_PREFIX) || NOT_ROOM_STATES.some((prefix) => name.startsWith(prefix))) continue;
-    let state;
-    try {
-      state = JSON.parse(safeGet(storage, name) || "null");
-    } catch {
-      continue;
-    }
-    if (!state || typeof state !== "object" || Array.isArray(state)) continue;
-    const key = canonicalNoteKey(state.key);
-    if (!key) continue;
-    const savedAt = timestamp(state.savedAt);
-    const existing = states.get(key);
-    if (!existing || savedAt > existing.savedAt) states.set(key, { key, state, savedAt });
-  }
-  return states;
-}
-
-function writeState(storage, key, state) {
-  const payload = JSON.stringify(state);
-  for (const name of [key, key.slice("hs://".length)]) {
-    safeSet(storage, `${ROOM_STATE_PREFIX}${name}`, payload);
-  }
-}
-
-function readContent(storage, key) {
-  for (const name of [key, key.slice("hs://".length)]) {
-    const value = safeGet(storage, `${ROOM_CONTENT_PREFIX}${name}`);
-    if (typeof value === "string") return value;
-  }
-  return null;
-}
-
 // Where a note's text is kept here: under the spelling of its key it is
 // under already, else its hs:// one, as the editor writes it.
 function contentName(storage, key) {
   const bare = `${ROOM_CONTENT_PREFIX}${key.slice("hs://".length)}`;
   const full = `${ROOM_CONTENT_PREFIX}${key}`;
   return typeof safeGet(storage, full) !== "string" && typeof safeGet(storage, bare) === "string" ? bare : full;
-}
-
-// The same test the editor uses to decide whether to host a note again.
-function isHosted(state) {
-  return Boolean(state.hosted || state.isHosted || state.creator);
-}
-
-function storageKeys(storage) {
-  const names = [];
-  try {
-    for (let index = 0; index < storage.length; index++) {
-      const name = storage.key(index);
-      if (typeof name === "string") names.push(name);
-    }
-  } catch {}
-  return names;
-}
-
-function timestamp(value) {
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
-}
-
-function safeGet(storage, name) {
-  try {
-    return storage.getItem(name);
-  } catch {
-    return null;
-  }
-}
-
-function safeSet(storage, name, value) {
-  try {
-    storage.setItem(name, value);
-    return true;
-  } catch {
-    return false;
-  }
 }
