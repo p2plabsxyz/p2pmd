@@ -3599,11 +3599,9 @@ async function buildSlidesHtml(markdown) {
     .slide a { color: #0066cc; text-decoration: none; }
     .slide a:hover { text-decoration: underline; }
     .nav-arrow { position: fixed; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.1); border: none; color: #333; font-size: 3rem; width: 80px; height: 80px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: opacity 0.5s ease, transform 0.3s ease, background 0.3s ease; z-index: 100; opacity: 1; }
-    .nav-arrow.hidden { opacity: 0; pointer-events: none; }
+    .nav-arrow.hidden, .nav-arrow.disabled { opacity: 0; pointer-events: none; }
     .nav-arrow:hover { background: rgba(0,0,0,0.2); transform: translateY(-50%) scale(1.1); }
     .nav-arrow:active { transform: translateY(-50%) scale(0.95); }
-    .nav-arrow.disabled { opacity: 0.3; cursor: not-allowed; }
-    .nav-arrow.disabled:hover { background: rgba(0,0,0,0.1); transform: translateY(-50%) scale(1); }
     #prev-arrow { left: 2rem; }
     #next-arrow { right: 2rem; }
     #progress-bar { position: fixed; bottom: 0; left: 0; height: 4px; background: #0066cc; transition: width 0.3s ease; z-index: 101; }

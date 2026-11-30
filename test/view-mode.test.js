@@ -96,3 +96,34 @@ describe("the outline", () => {
     assert.equal(readOutlineOpen(storage), true);
   });
 });
+
+// In Split view the faded Previous arrow of slide 1 sat over the slide's
+// text, the Next arrow over a long line, and a slide taller than the pane
+// lost its title above the top.
+describe("slides in the preview", () => {
+  it("keep their text clear of the arrows, and show no arrow that does nothing", async () => {
+    const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+    const nav = /\n\.slides-nav \{[^}]*\}/.exec(css)[0];
+    assert.match(nav, /width: 50px;/);
+    assert.match(css, /\n#slides-prev \{\n  left: 0\.5rem;\n\}/);
+    assert.match(css, /\n#slides-next \{\n  right: 0\.5rem;\n\}/);
+    // Room on each side for an arrow and its gap from the edge and the text.
+    assert.match(css, /\n#slidesPreview \.slide \{[^}]*\n  width: 100%;[^}]*\n  padding: 2rem calc\(50px \+ 1rem\);/);
+    // A list's bullets sit inside that room, not under an arrow.
+    assert.match(css, /\n#slidesPreview \.slide ul,\n#slidesPreview \.slide ol \{[^}]*\n  padding-left: 1\.5em;/);
+    assert.match(css, /\n\.slides-nav\.disabled \{\n  visibility: hidden;\n\}/);
+  });
+
+  it("scroll a long slide from its title", async () => {
+    const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+    assert.match(css, /\n#slidesPreview \.slides-content \{[^}]*\n  min-height: 0;/);
+    assert.match(css, /\n#slidesPreview \.slide \{[^}]*\n  overflow-y: auto;[^}]*\n  justify-content: safe center;/);
+  });
+
+  it("show no arrow that does nothing in a deck exported, published or shown full screen", async () => {
+    const source = await readFile(new URL("../p2p.js", import.meta.url), "utf8");
+    const deck = source.slice(source.indexOf("async function buildSlidesHtml("), source.indexOf("function normalizeFileBase("));
+    assert.match(deck, /\.nav-arrow\.hidden, \.nav-arrow\.disabled \{ opacity: 0; pointer-events: none; \}/);
+    assert.doesNotMatch(deck, /\.nav-arrow\.disabled \{ opacity: 0\.3/);
+  });
+});
