@@ -141,6 +141,10 @@ describe("an error from the model", () => {
     assert.equal(errorText(new Error("Unable to generate chat stream: out of memory")), "Model error: out of memory");
     assert.equal(errorText(new Error("Error invoking remote method 'llm-iterate-next': Error: The request took too long")), "The model took too long. The device running it may be busy or slow.");
     assert.equal(errorText(new Error("llama.cpp stopped while answering: 24.23 I srv operator(): cleaning up before exit...")), "The model stopped while it was writing.");
+    // A server error that quotes the request shows its first line, short.
+    const quoted = errorText(new Error("Model error: parse error at line 1\nYou write the document the user asks for. My dog is called Biscuit"));
+    assert.equal(quoted, "Model error: parse error at line 1");
+    assert.equal(errorText(new Error("x".repeat(5000))).length, 300);
   });
 
   it("points to the AI settings when they are the fix", () => {
