@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { buildMessages, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutPlaceholders, withoutSlideMarks } from "../ai-text.js";
+import { buildMessages, chooseMode, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutPlaceholders, withoutSlideMarks } from "../ai-text.js";
+import { editScope } from "../ai-edit.js";
 
 // A real run, kept to try again: AI Chat listed the ten fastest animals, then
 // P2PMD's AI was asked for a table of them, and the note was made into a site.
@@ -109,7 +110,7 @@ describe("slides when asked for", () => {
 
   it("only rewrites the dashes in a document that slides were not asked for", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(source, /const slides = wantsSlides\(prompts\.join\("\\n"\)\) \|\| \(mode === "edit" && hasSlideMarks\(source\)\);/);
+    assert.match(source, /const slidesAsked = wantsSlides\(prompts\.join\("\\n"\)\);\n\s+const slides = slidesAsked \|\| \(mode === "edit" && hasSlideMarks\(source\)\);/);
     assert.match(source, /if \(!slides\) text = withoutSlideMarks\(text\);/);
     assert.match(source, /if \(!slides\) output = withoutSlideMarks\(output\)\.trim\(\);/);
   });
@@ -203,7 +204,54 @@ describe("slides the way the slides view splits them", () => {
   it("makes the answer slides before it goes into the note, new or edited", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
     assert.match(source, /else if \(mode !== "question" && scope\?\.kind !== "heading"\) \{/);
-    assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && wantsSlides\(prompts\.join\("\\n"\)\)\);/);
+    assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && slidesAsked\);/);
     assert.match(source, /output = toSlides\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ original: part, whole \}\)\.trim\(\);/);
+  });
+});
+
+// "create slides from the project ideas we discussed" came out as no slides.
+// Asked in another language the ask was not seen as one for slides at all,
+// "slides from my notes" was answered in the panel, a note with an "Ideas"
+// section got a deck in that section with the rest of the note on its first
+// slide, and the deck that did go in stayed out of sight in the Edit view.
+describe("slides asked in a person's own words", () => {
+  const NOTE = "# Weekly notes\n\nMet with Sam about the town project.\n\n## To do\n\n- Ask the library about a room\n\n## Ideas\n\n- Offline recipe swap\n- Garden planner\n";
+
+  it("knows slides asked for in the languages PeerSky comes in", () => {
+    const asks = ["crea una presentación sobre la energía solar", "Haz diapositivas de mis notas", "Erstelle Folien über Bienen", "Mach eine Präsentation", "maak dia's over bijen", "fais une présentation sur les abeilles", "faça uma apresentação sobre abelhas", "fai delle diapositive", "zrób slajdy o pszczołach", "Arılar hakkında slaytlar hazırla", "сделай слайды про пчёл", "зроби презентацію", "ミツバチのスライドを作って", "做一个关于蜜蜂的幻灯片", "製作蜜蜂簡報", "벌에 대한 슬라이드 만들어", "ทำสไลด์เรื่องผึ้ง", "मधुमक्खियों पर स्लाइड बनाओ", "মৌমাছি নিয়ে স্লাইড বানাও", "درباره زنبور اسلاید بساز", "شہد کی مکھیوں پر سلائیڈز بنائیں", "اصنع عرض تقديمي عن النحل", "tạo trang chiếu về ong", "buat presentasi tentang lebah"];
+    for (const prompt of asks) assert.equal(wantsSlides(prompt), true, prompt);
+  });
+
+  it("never takes a cover letter, foil or slices for slides", () => {
+    const others = ["escribe una carta de presentación para un trabajo", "escreva uma carta de apresentação", "scrivi una lettera di presentazione", "Kartoffeln in Folie backen", "Folienkartoffeln mit Quark", "شرائح البطاطس المقلية", "a recipe with potato slices", "the slider settings", "Escribe una receta"];
+    for (const prompt of others) assert.equal(wantsSlides(prompt), false, prompt);
+  });
+
+  it("makes slides of a note when slides are asked for with no other verb, in any language", () => {
+    for (const prompt of ["slides from my notes", "Slides about the ideas, please", "Haz diapositivas de mis notas", "ミツバチのスライドを作って"]) {
+      assert.equal(chooseMode(prompt, NOTE), "edit", prompt);
+    }
+    // A question about slides, or an ask that only reads them, is answered.
+    for (const prompt of ["What are slides?", "Summarize the slides", "Explain slide 3", "presentation tips", "Thanks!"]) {
+      assert.equal(chooseMode(prompt, NOTE), "question", prompt);
+    }
+  });
+
+  it("makes the whole note the deck, never one section of it", async () => {
+    const prompt = "create slides from the project ideas we discussed";
+    assert.equal(editScope(NOTE, prompt).kind, "section");
+    assert.equal(editScope(NOTE, prompt, { wholeNote: true }).kind, "note");
+    // Text the person selected is still what the edit is about.
+    const at = NOTE.indexOf("- Offline");
+    assert.equal(editScope(NOTE, prompt, { selStart: at, selEnd: at + 10, wholeNote: true }).kind, "selection");
+    const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(source, /editScope\(source, prompts\.join\("\\n"\), \{ \.\.\.freshSelection\(\), wholeNote: slidesAsked && !hasSlideMarks\(source\) \}\)/);
+  });
+
+  it("shows the slides of a note it made into a deck, as the slides button does", async () => {
+    const generator = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(generator, /if \(record\.applied && !hasSlideMarks\(source\) && hasSlideMarks\(markdownInput\.value\)\) document\.dispatchEvent\(new CustomEvent\("p2pmd:became-slides"\)\);/);
+    const layout = await readFile(new URL("../layout.js", import.meta.url), "utf8");
+    assert.match(layout, /document\.addEventListener\("p2pmd:became-slides", \(\) => \{\n\s+if \(view === "edit"\) setView\("split"\);\n\}\);/);
   });
 });

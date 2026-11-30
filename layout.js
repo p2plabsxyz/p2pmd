@@ -92,6 +92,11 @@ viewSlidesButton?.addEventListener("click", (event) => {
   if (window.isSlideMode) event.stopImmediatePropagation();
 }, { capture: true });
 
+// So does a deck Local AI wrote into a note that was no deck before.
+document.addEventListener("p2pmd:became-slides", () => {
+  if (view === "edit") setView("split");
+});
+
 // ---- The bar between the editor and the preview ----
 
 let dragging = null;

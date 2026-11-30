@@ -79,7 +79,10 @@ function hasCode(text) {
 // label }: "selection" for text selected in the note, "section" for the one
 // section the instruction names, "note" when nothing says. Decided by the
 // words the instruction shares with each section, its heading above all.
-export function editScope(note, instruction, { selStart = 0, selEnd = 0 } = {}) {
+// `wholeNote`: the ask is about the note as a whole, such as slides asked of
+// a note that is no deck yet. A deck made of one section left the rest of
+// the note on its first slide.
+export function editScope(note, instruction, { selStart = 0, selEnd = 0, wholeNote = false } = {}) {
   const text = String(note ?? "");
   // Without the blank lines at its end, which no model writes back.
   const whole = { kind: "note", start: 0, end: text.trimEnd().length, label: "the note" };
@@ -93,7 +96,7 @@ export function editScope(note, instruction, { selStart = 0, selEnd = 0 } = {}) 
     return { kind: "selection", start, end, label: "the selected text" };
   }
   const asked = String(instruction || "");
-  if (WHOLE.test(asked)) return whole;
+  if (wholeNote || WHOLE.test(asked)) return whole;
   const sections = sectionsOf(text);
   if (sections.length < 2) return whole;
 

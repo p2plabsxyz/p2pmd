@@ -1081,9 +1081,11 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   const mode = modeFor(prompts, source);
   // The note turns into slides only when slides were asked for, or it is
   // slides already.
-  const slides = wantsSlides(prompts.join("\n")) || (mode === "edit" && hasSlideMarks(source));
-  // An edit is kept to the part of the note it is about (ai-edit.js).
-  const scope = mode === "edit" ? editScope(source, prompts.join("\n"), freshSelection()) : null;
+  const slidesAsked = wantsSlides(prompts.join("\n"));
+  const slides = slidesAsked || (mode === "edit" && hasSlideMarks(source));
+  // An edit is kept to the part of the note it is about (ai-edit.js). Slides
+  // asked of a note that is no deck yet make all of it one.
+  const scope = mode === "edit" ? editScope(source, prompts.join("\n"), { ...freshSelection(), wholeNote: slidesAsked && !hasSlideMarks(source) }) : null;
   const part = scope ? source.slice(scope.start, scope.end) : "";
   const controller = new AbortController();
   const store = jobs;
@@ -1272,7 +1274,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     // shape the model wrote them in (ai-text.js). A deck asked for whole is
     // made whole; part of a deck, or a deck edited for something else,
     // keeps its slides as they are.
-    const whole = !scope || (scope.kind === "note" && wantsSlides(prompts.join("\n")));
+    const whole = !scope || (scope.kind === "note" && slidesAsked);
     output = toSlides(scope ? withoutChatter(output, { original: part }) : output, { original: part, whole }).trim();
   }
   const held = live ? endAiWriting() : { kept: true };
@@ -1426,6 +1428,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     }
   }
 
+  // A note this made into slides shows them (layout.js).
+  if (record.applied && !hasSlideMarks(source) && hasSlideMarks(markdownInput.value)) document.dispatchEvent(new CustomEvent("p2pmd:became-slides"));
   // Saved to AI memory by now: History lists it as any other.
   historyChanged();
   // What was sent while it wrote runs now, on the note as it is.

@@ -14,7 +14,8 @@
 // 3. An ask that only reads the note is answered: summarize, explain, list,
 //    count, find and the like, as its first word.
 // 4. An ask with a word for changing text is a change: rewrite, shorten,
-//    fix, translate, continue, add, make slides, replace...
+//    fix, translate, continue, add, make slides, replace... So is one that
+//    names slides, in any language: "slides from my notes".
 // 5. Anything else is answered.
 
 // Rule 1.
@@ -57,7 +58,7 @@ export function isEditRequest(prompt) {
   const text = ask(prompt).replace(POLITE, "");
   if (INTO_NOTE.test(text)) return true;
   if (READS.test(text)) return false;
-  return CHANGES.test(text);
+  return CHANGES.test(text) || SLIDES_NAMED.test(text);
 }
 
 // "new" writes a note in an empty one, "edit" changes the note, and
@@ -316,11 +317,22 @@ export function modeFor(prompts, draft) {
   return list.some((p) => chooseMode(p, draft) === "edit") ? "edit" : "question";
 }
 
-// Slides, a deck or a presentation, in so many words.
-const SLIDES_WORDS = /\b(slides?|slideshow|slide ?deck|deck|presentation|keynote|powerpoint|pptx?)\b/i;
+// Slides, a deck or a presentation, in so many words: in English and in the
+// languages PeerSky comes in, the word for slides as its Slides button says
+// it there. A word with another meaning is left out ("Folie" is also foil),
+// and a cover letter ("carta de presentación") is no presentation.
+const SLIDE_WORDS = ["slides?", "slideshow", "slide ?deck", "powerpoint", "pptx?", "diapositiv\\p{L}*", "folien(?:satz|sätze)?", "dia's", "diashow", "slajd\\p{L}*", "slayt\\p{L}*", "слайд\\p{L}*", "trang chiếu"];
+const TALK_WORDS = ["deck", "presentation", "keynote", "präsentation(?:en)?", "presentatie\\p{L}*", "prezentacj\\p{L}*", "презентац\\p{L}*", "presentasi", "bài thuyết trình", "(?<!(?:carta de|carta di|lettera di|lettre de)\\s+)(?:presentaci[oó]n\\p{L}*|présentation\\p{L}*|apresenta[cç]\\p{L}*|presentazion\\p{L}*)"];
+// Scripts without spaces between words, or with marks inside them.
+const SLIDE_SCRIPT = ["スライド", "슬라이드", "幻灯片", "投影片", "簡報", "简报", "สไลด์", "स्लाइड", "স্লাইড", "اسلاید", "سلائیڈ", "عرض الشرائح", "عرض شرائح", "प्रदर्शपत्र"];
+const TALK_SCRIPT = ["プレゼン", "프레젠테이션", "演示文稿", "งานนำเสนอ", "प्रेजेंटेशन", "عرض تقديمي", "پاورپوینت"];
+const anyWord = (list, script) => "(?<![\\p{L}\\p{N}])(?:" + list.join("|") + ")(?![\\p{L}\\p{N}])|" + script.join("|");
+// Slides themselves, which only a deck is made of.
+const SLIDES_NAMED = new RegExp(anyWord(SLIDE_WORDS, SLIDE_SCRIPT), "iu");
+const SLIDES_WORDS = new RegExp(SLIDES_NAMED.source + "|" + anyWord(TALK_WORDS, TALK_SCRIPT), "iu");
 
 export function wantsSlides(prompt) {
-  return SLIDES_WORDS.test(String(prompt || ""));
+  return SLIDES_WORDS.test(ask(prompt));
 }
 
 // What the note takes for slides (noteEditor.js and p2p.js): a line of
