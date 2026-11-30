@@ -45,8 +45,7 @@ const NEWS_EVERY_MS = 10_000;
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 
 try {
-  // What was left in the box, empty too once a run took it; the example
-  // prompt shows only before anything was.
+  // What was left in the box, empty too once a run took it.
   const saved = localStorage.getItem(AI_PROMPT_STORAGE);
   if (saved != null) aiPromptBox.value = saved;
 } catch { }

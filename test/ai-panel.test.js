@@ -25,6 +25,15 @@ describe("the prompt box", () => {
     assert.match(rule("#aiPromptBox"), /resize: none;/);
     assert.match(rule("#aiPromptBox"), /flex: 1 1 auto;/);
   });
+
+  // It came with an example prompt in it, and Generate on a note with
+  // text in it sent that example and changed the note.
+  it("starts empty, with words that show only as a placeholder", () => {
+    const box = /<textarea id="aiPromptBox"[^>]*\splaceholder="([^"]+)"[^>]*>([^<]*)<\/textarea\s*>/.exec(html);
+    assert.ok(box, "the prompt box is there");
+    assert.ok(box[1].trim());
+    assert.equal(box[2], "");
+  });
 });
 
 describe("the panel's scroll boxes", () => {
