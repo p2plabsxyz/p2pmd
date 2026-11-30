@@ -115,7 +115,7 @@ function settingsLink() {
   link.href = SETTINGS_URL;
   link.target = "_blank";
   link.rel = "noopener";
-  link.textContent = "Open AI/LLM settings";
+  link.textContent = "Open Settings > AI / LLMs";
   return link;
 }
 
