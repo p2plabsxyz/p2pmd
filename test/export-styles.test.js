@@ -60,7 +60,12 @@ describe("A note's look", () => {
     assert.match(NOTE_PAGE_CSS, /@page \{ size: Letter; margin: 0\.4in; \}/);
     assert.equal(tableZoom(600, NOTE_PRINT_WIDTH), 1);
     assert.equal(tableZoom(NOTE_PRINT_WIDTH * 2, NOTE_PRINT_WIDTH), 0.5);
-    assert.equal(tableZoom(NOTE_PRINT_WIDTH * 4, NOTE_PRINT_WIDTH), MIN_TABLE_ZOOM);
+    // Past half its size it would still go past the page: its columns share
+    // the page instead, as on the phone.
+    assert.equal(tableZoom(NOTE_PRINT_WIDTH * 4, NOTE_PRINT_WIDTH), 0);
+    assert.equal(MIN_TABLE_ZOOM, 0.5);
+    assert.match(NOTE_CSS, /\.p2pmd-note table\.p2pmd-table-wrap \{\s+table-layout: fixed;\s+width: 100%;/);
+    assert.match(NOTE_CSS, /\.p2pmd-note table\.p2pmd-table-wrap :is\(th, td\) \{\s+min-width: 0;\s+overflow-wrap: anywhere;/);
     assert.match(app, /if \(forPdf && !useIEEE\) rendered = fitNoteTables\(rendered\);/);
     assert.match(app, /return buildPublishHtml\(markdown, \{ forPdf: true \}\);/);
   });

@@ -113,6 +113,16 @@ export const NOTE_CSS = `
 .p2pmd-note p.katex-block .katex-display {
   margin: 0;
 }
+/* A table too wide for the page even at half its size: its columns share
+   the page, and long words break, as on the phone (fitNoteTables). */
+.p2pmd-note table.p2pmd-table-wrap {
+  table-layout: fixed;
+  width: 100%;
+}
+.p2pmd-note table.p2pmd-table-wrap :is(th, td) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .p2pmd-note .katex-error {
   color: #c0392b;
   font-family: monospace;
@@ -123,13 +133,18 @@ export const NOTE_CSS = `
 // inside them (publishCSS).
 export const NOTE_PAGE_CSS = "@page { size: Letter; margin: 0.4in; }";
 export const NOTE_PRINT_WIDTH = 816 - 2 * 38.4 - 2 * 32;
-// A table is made at most this much smaller to fit the page.
+// A table is made at most this much smaller to fit the page. Past that its
+// columns share the page instead.
 export const MIN_TABLE_ZOOM = 0.5;
 
-// How much smaller a table `natural` px wide is made to fit `width`.
+// How much smaller a table `natural` px wide is made to fit `width`: 1 when
+// it fits, 0 when it would be less than MIN_TABLE_ZOOM of its size. At half
+// size it still went past the page, and Chromium printed the whole note
+// smaller.
 export function tableZoom(natural, width) {
   if (!(natural > width + 0.5)) return 1;
-  return Math.max(MIN_TABLE_ZOOM, width / natural);
+  const zoom = width / natural;
+  return zoom < MIN_TABLE_ZOOM ? 0 : zoom;
 }
 
 // A table wider than the page is made smaller to fit it, in the HTML a PDF
@@ -145,7 +160,8 @@ export function fitNoteTables(html) {
   try {
     for (const table of box.querySelectorAll("table")) {
       const zoom = tableZoom(table.getBoundingClientRect().width, NOTE_PRINT_WIDTH);
-      if (zoom < 1) table.style.zoom = zoom.toFixed(3);
+      if (zoom === 0) table.classList.add("p2pmd-table-wrap");
+      else if (zoom < 1) table.style.zoom = zoom.toFixed(3);
     }
     return box.innerHTML;
   } finally {
