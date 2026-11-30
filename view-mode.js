@@ -5,7 +5,6 @@
 
 export const VIEWS = ["edit", "split", "preview"];
 export const DEFAULT_VIEW = "edit";
-export const VIEW_LABELS = { edit: "Edit", split: "Split", preview: "Preview" };
 
 // The editor's share of the width in Split, between these.
 export const SPLIT_MIN = 0.2;

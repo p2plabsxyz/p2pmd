@@ -1579,55 +1579,6 @@ export function attributeLocalWholeDocument({ reset = false, broadcastPresence =
   }
 }
 
-function mergeLineAttributionsIntoRoom(value, source = "unknown") {
-  if (!value || typeof value !== "object") return;
-  let changed = false;
-  for (const [line, info] of Object.entries(value)) {
-    const lineNum = Number(line);
-    if (!Number.isFinite(lineNum) || lineNum < 1) continue;
-    if (!info || typeof info !== "object" || typeof info.color !== "string") continue;
-    const lineKey = String(Math.floor(lineNum));
-    const prevValue = _roomLineAttributions[lineKey];
-    const incomingUpdatedAt = Number.isFinite(Number(info.updatedAt)) ? Number(info.updatedAt) : 0;
-    const incomingClientId = typeof info.clientId === "string" ? info.clientId : "";
-    const prevUpdatedAt = Number.isFinite(Number(prevValue?.updatedAt)) ? Number(prevValue.updatedAt) : 0;
-    const prevClientId = typeof prevValue?.clientId === "string" ? prevValue.clientId : "";
-
-    if (
-      prevValue &&
-      compareLineAttributionCandidates(
-        { updatedAt: incomingUpdatedAt, clientId: incomingClientId },
-        { updatedAt: prevUpdatedAt, clientId: prevClientId }
-      ) < 0
-    ) {
-      continue;
-    }
-
-    const incomingName = typeof info.name === "string" ? info.name.trim() : "";
-    const colorMatchedPeer = currentPeerList.find((peer) => peer?.color === info.color && peer?.name);
-    const resolvedName = incomingName || colorMatchedPeer?.name || prevValue?.name || "";
-    const nextValue = {
-      name: resolvedName,
-      color: info.color,
-      clientId: incomingClientId || prevClientId || "",
-      updatedAt: incomingUpdatedAt || prevUpdatedAt || 0
-    };
-    if (
-      !prevValue ||
-      prevValue.name !== nextValue.name ||
-      prevValue.color !== nextValue.color ||
-      (prevValue.clientId || "") !== (nextValue.clientId || "") ||
-      Number(prevValue.updatedAt || 0) !== Number(nextValue.updatedAt || 0)
-    ) {
-      _roomLineAttributions[lineKey] = nextValue;
-      changed = true;
-    }
-  }
-  if (changed) {
-    scheduleRoomLineAttributionsPersist();
-  }
-}
-
 function refreshRoomAttributionNamesFromPeerList() {
   if (!_roomLineAttributions || typeof _roomLineAttributions !== "object") return;
   const colorToNames = new Map();
@@ -2064,15 +2015,6 @@ async function postContentNow() {
     scheduleDraftSave();
   } catch {
     updatePeers(0);
-  }
-}
-
-async function loadRoomFromHyperdrive(roomKey) {
-  try {
-    const snapshot = await loadRoomSnapshotFromHyperdrive(roomKey);
-    return snapshot.found ? snapshot.content : "";
-  } catch {
-    return "";
   }
 }
 

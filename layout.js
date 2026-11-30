@@ -76,10 +76,6 @@ export function setView(next, { save = true } = {}) {
   scheduleCurrent();
 }
 
-export function currentView() {
-  return view;
-}
-
 for (const button of viewButtons) {
   button.addEventListener("click", () => setView(button.dataset.view));
 }
