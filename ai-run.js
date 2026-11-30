@@ -130,13 +130,18 @@ export function waitStatus(value) {
   if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, "waiting")) return null;
   const wait = value.waiting;
   if (!wait || typeof wait !== "object") return "";
+  // The person's devices it waits on, by name, with why each waits, as
+  // AI Chat says it (route.js waitText).
+  const names = (Array.isArray(wait.devices) ? wait.devices : []).map((d) => String(d?.name || "").replace(/\s+/g, " ").trim().slice(0, 30)).filter(Boolean);
+  const who = names.length <= 2 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
   // The device writing it has gone quiet, and the AI mesh is still trying.
-  if (wait.reason === "silent") {
-    const names = (Array.isArray(wait.devices) ? wait.devices : []).map((d) => String(d?.name || "").replace(/\s+/g, " ").trim().slice(0, 30)).filter(Boolean);
-    const who = names.length <= 2 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
-    return who ? `${who} ${names.length === 1 ? "is" : "are"} not answering. Still trying.` : "A device is not answering. Still trying.";
-  }
-  if (wait.reason === "busy") return "Waiting: your devices are busy";
+  if (wait.reason === "silent") return who ? `${who} ${names.length === 1 ? "is" : "are"} not answering. Still trying.` : "A device is not answering. Still trying.";
+  // The model loading on this computer, the first run after a while.
+  if (!names.length && !Array.isArray(wait.devices) && wait.why === "loading") return "Loading the model";
+  if (who && wait.why === "memory") return `Waiting for ${who} to free up memory`;
+  if (who && wait.why === "loading") return `Loading the model on ${who}`;
+  if (who && wait.why === "slots") return `Waiting for ${who} to finish other requests`;
+  if (wait.reason === "busy") return who ? `Waiting for ${who} to be free` : "Waiting: your devices are busy";
   const ahead = Number.isInteger(wait.ahead) && wait.ahead > 0 ? wait.ahead : 0;
   return ahead ? `Waiting for another answer to finish (${ahead} ahead)` : "Waiting for another answer to finish";
 }

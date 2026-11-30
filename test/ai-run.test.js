@@ -108,6 +108,16 @@ describe("an answer that waits for another", () => {
     assert.equal(waitStatus({ waiting: { reason: "silent", ahead: 0 } }), "A device is not answering. Still trying.");
   });
 
+  it("says the model is loading, and which device waits on what", () => {
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, why: "loading" } }), "Loading the model");
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, why: "loading", devices: [{ name: "Studio" }] } }), "Loading the model on Studio");
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, why: "memory", devices: [{ name: "Studio" }, { name: "Laptop" }] } }), "Waiting for Studio and Laptop to free up memory");
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, why: "slots", devices: [{ name: "Studio" }] } }), "Waiting for Studio to finish other requests");
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, devices: [{ name: "Studio" }] } }), "Waiting for Studio to be free");
+    // A stranger's device is never named: the words stay general.
+    assert.equal(waitStatus({ waiting: { reason: "busy", ahead: 0, devices: [] } }), "Waiting: your devices are busy");
+  });
+
   it("stops saying so once it may start", () => {
     assert.equal(waitStatus({ waiting: false }), "");
   });
