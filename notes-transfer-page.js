@@ -8,15 +8,24 @@ import { fetchBytesWithTimeout } from "./fetch-bytes.js";
 // The drafts drive, where this device keeps its own sealed copies of notes
 // (note-copies.js), as the editor reads and writes them (p2p.js).
 const DRAFT_DRIVE_NAME = "p2pmd-drafts";
+// A hyper node that does not answer fails the call in this time, and
+// twice() tries it again, as each read and write is held to a time too.
+const DRAFT_DRIVE_TIMEOUT = 4000;
 let draftDrive = null;
 
 async function draftDriveUrl() {
   if (!draftDrive) {
-    const response = await fetch(`hyper://localhost/?key=${encodeURIComponent(DRAFT_DRIVE_NAME)}`, { method: "POST" });
-    if (!response.ok) throw new Error("The drafts drive did not open");
-    const url = (await response.text()).trim();
-    if (!url.startsWith("hyper://")) throw new Error("The drafts drive did not open");
-    draftDrive = url.endsWith("/") ? url : `${url}/`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DRAFT_DRIVE_TIMEOUT);
+    try {
+      const response = await fetch(`hyper://localhost/?key=${encodeURIComponent(DRAFT_DRIVE_NAME)}`, { method: "POST", signal: controller.signal });
+      if (!response.ok) throw new Error("The drafts drive did not open");
+      const url = (await response.text()).trim();
+      if (!url.startsWith("hyper://")) throw new Error("The drafts drive did not open");
+      draftDrive = url.endsWith("/") ? url : `${url}/`;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   return draftDrive;
 }
