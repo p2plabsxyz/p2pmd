@@ -11,7 +11,7 @@
 // list, offline, and a model in the AI mesh may be on another device, which
 // would send the note there.
 //
-// Mirror of app/p2pmd-note-title.mjs in peersky-mobile. Keep them in step.
+// Mirror of backend/p2pmd/note-title.mjs in peersky-mobile. Keep them in step.
 import { withoutChatter } from "./ai-text.js";
 
 // The same rule the editor uses to decide where one slide ends and the next
