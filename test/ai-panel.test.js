@@ -3,6 +3,7 @@
 // drops down once the steps are done, and it can say AI memory has news.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
@@ -217,5 +218,14 @@ describe("History during a run", () => {
 
   it("closes with the note it belongs to", () => {
     assert.match(generator, /\/\/ History belongs to the note left\.\n\s+if \(historyDialog\?\.open\) historyDialog\.close\(\);/);
+  });
+});
+
+describe("the Local AI button", () => {
+  // It drew a copy of an icon set's robot. PeerSky has its own now, and the
+  // button draws PeerSky's file, so the two never differ.
+  it("draws PeerSky's own robot, not a copy", () => {
+    assert.match(rule(".ai-toggle-icon"), /\bmask: url\("peersky:\/\/static\/assets\/svg\/robot\.svg"\) center \/ contain no-repeat;/);
+    assert.equal(existsSync(new URL("../assets/svg/robot.svg", import.meta.url)), false);
   });
 });

@@ -2084,13 +2084,14 @@ html[data-peersky-ai="off"] .ai-done {
   color: var(--btn-on-primary);
 }
 
+/* PeerSky's own robot, the one on the home page and in Settings. */
 .ai-toggle-icon {
   flex: none;
   width: 16px;
   height: 16px;
   background: currentColor;
-  -webkit-mask: url("./assets/svg/robot.svg") center / contain no-repeat;
-  mask: url("./assets/svg/robot.svg") center / contain no-repeat;
+  -webkit-mask: url("peersky://static/assets/svg/robot.svg") center / contain no-repeat;
+  mask: url("peersky://static/assets/svg/robot.svg") center / contain no-repeat;
 }
 
 /* Still writing, with the panel closed. */
