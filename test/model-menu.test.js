@@ -80,8 +80,8 @@ describe("where an answer runs", () => {
     assert.equal(routeText(null, "M"), "M");
   });
 
-  it("with Automatic, names the model it picked", () => {
-    const route = { local: true, choice: { model: { id: "a", name: "qwen3.5-0.8b-q4_k_m", alias: "Qwen3.5 0.8B" } } };
+  it("with Automatic, names the model it picked by its name, not its alias", () => {
+    const route = { local: true, choice: { model: { id: "a", name: "Qwen3.5 0.8B", alias: "qwen3.5-0.8b:q4_k_m" } } };
     assert.equal(routeText(route, ""), "Qwen3.5 0.8B on this computer");
   });
 });
@@ -94,10 +94,12 @@ describe("an answer that went on on another device", () => {
     const moved = { from: "a".repeat(64), fromName: "iPhone", to: "b".repeat(64), toName: "Mac mini", afterTokens: 40, code: "ERR_ENGINE" };
     assert.equal(movedText(moved, "Qwen3.5 4B"), "Qwen3.5 4B continued on Mac mini");
     // Automatic picked another model to go on with.
-    assert.equal(movedText({ ...moved, model: { id: "c".repeat(64), name: "Qwen3.5-9B-Q4_K_M", alias: "qwen3.5-9b:q4_k_m" } }, "Qwen3.5 4B"), "qwen3.5-9b:q4_k_m continued on Mac mini");
+    assert.equal(movedText({ ...moved, model: { id: "c".repeat(64), name: "Qwen3.5 9B", alias: "qwen3.5-9b:q4_k_m" } }, "Qwen3.5 4B"), "Qwen3.5 9B continued on Mac mini");
     assert.equal(movedText({ ...moved, toName: "" }, ""), "Continued on another device");
     assert.equal(movedText(null, "M"), "M continued on another device");
-    // The model the route named, Automatic's pick first.
+    // The model the route named, Automatic's pick first, by its name; an
+    // alias only when it has no name.
+    assert.equal(routeModel({ choice: { model: { name: "Qwen3.5 4B", alias: "qwen3.5-4b:q4_k_m" } } }, "Automatic"), "Qwen3.5 4B");
     assert.equal(routeModel({ choice: { model: { alias: "qwen3.5-4b:q4_k_m" } } }, "Automatic"), "qwen3.5-4b:q4_k_m");
     assert.equal(routeModel(null, "Qwen3.5 4B"), "Qwen3.5 4B");
   });

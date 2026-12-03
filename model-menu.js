@@ -102,10 +102,12 @@ export function routeText(route, name = "") {
   return model ? `${model} ${place}` : place.charAt(0).toUpperCase() + place.slice(1);
 }
 
-// The model a route names: the one Automatic picked, else `name`.
+// The model a route names: the one Automatic picked, else `name`. By its
+// name, which PeerSky gives as AI Chat shows it (@p2plabs/peer-llm/model-name):
+// "Qwen3.5 0.8B", never an alias such as "qwen3.5-0.8b:q4_k_m".
 export function routeModel(route, name = "") {
   const picked = route?.choice && typeof route.choice === "object" ? route.choice.model : null;
-  return plain((picked && (picked.alias || picked.name)) || (typeof route?.model === "string" ? route.model : "") || name, 120);
+  return plain((picked && (picked.name || picked.alias)) || (typeof route?.model === "string" ? route.model : "") || name, 120);
 }
 
 // Where an answer went on after the device running it stopped: "Qwen3.5 4B
@@ -113,7 +115,7 @@ export function routeModel(route, name = "") {
 // another to go on with.
 export function movedText(recovered, name = "") {
   const r = recovered && typeof recovered === "object" ? recovered : {};
-  const model = plain((r.model && typeof r.model === "object" && (r.model.alias || r.model.name)) || name, 120);
+  const model = plain((r.model && typeof r.model === "object" && (r.model.name || r.model.alias)) || name, 120);
   const device = plain(r.toName, 64) || "another device";
   return model ? `${model} continued on ${device}` : `Continued on ${device}`;
 }
