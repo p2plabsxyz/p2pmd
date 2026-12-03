@@ -21,7 +21,7 @@ import {
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
+import { stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
 import { streamChat, whenSent, combinePrompts, waitStatus, sendsPrompt } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
@@ -1116,10 +1116,12 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   let wait = "";
   // The memory the answer holds on the device that runs it.
   let inUse = "";
+  // How much an edit has written so far ("85 words").
+  let written = "";
   current.showWorking = () => {
     if (job !== current) return;
     const notice = current.notice && !current.writing ? current.notice + " " : "";
-    current.status = `${notice}${wait || verb}…${where ? " · " + where : ""}${inUse ? " · " + inUse : ""}${waitingText()}`;
+    current.status = `${notice}${wait || verb}…${!wait && written ? " " + written : ""}${where ? " · " + where : ""}${inUse ? " · " + inUse : ""}${waitingText()}`;
     setStatus(current.status, "busy");
     historyStatus(current);
   };
@@ -1145,8 +1147,14 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     if (mode === "question") {
       showAnswer(text);
     } else if (mode === "edit") {
-      // Nothing into the note yet: the AI's caret waits at the part it is
-      // writing again, brought into sight once.
+      // Nothing into the note yet: the status says how much is written, and
+      // the AI's caret waits at the part it is writing again, brought into
+      // sight once.
+      const now = writtenSoFar(text);
+      if (now !== written) {
+        written = now;
+        current.showWorking();
+      }
       const at = markdownInput.readOnly ? null : placeHunk(markdownInput.value, { before: part.slice(0, 80), lead: "" }, scope.start)?.start ?? null;
       if (at !== null && !shownPart) {
         shownPart = true;
@@ -1287,6 +1295,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     edit = { plan, applied: [], missed: 0, away: markdownInput.readOnly };
     if (!plan.reject && !edit.away) {
       verb = `Putting the changes in ${scope.label}`;
+      written = "";
       current.showWorking();
       Object.assign(edit, await applyEdit(current, hunksFor(source, scope, plan.hunks)));
     }
@@ -1378,7 +1387,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     appendLog("Error", message);
     last = record;
     if (output) showAnswer(output, mode === "question" ? "Answer" : "Not in the note");
-    showError(message);
+    showError(failedText(message, mode));
     offerRetry();
   } else if (!output) {
     store?.end(jobId, "error", { error: "No content generated." });

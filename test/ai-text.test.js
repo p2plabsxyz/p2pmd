@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chooseMode, modeFor, READ_VERBS, CHANGE_WORDS, stripThink, countWords, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
+import { chooseMode, modeFor, READ_VERBS, CHANGE_WORDS, stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
 
 describe("what a prompt asks for", () => {
   it("writes a new note into an empty one", () => {
@@ -152,6 +152,33 @@ describe("an error from the model", () => {
     assert.ok(needsSettings("LLM API is disabled"));
     assert.ok(needsSettings("Could not reach the model. Check that it is running."));
     assert.ok(!needsSettings("Model error: out of memory"));
+  });
+
+  // An edit that failed said only why, and left the person to look for what
+  // of it went in: nothing of an edit goes in before all of it is written.
+  it("says an edit left the note as it was", () => {
+    assert.equal(failedText("The device running this model left, and no other device could carry the answer on. Try again when it is back.", "edit"), "The device running this model left, and no other device could carry the answer on. Try again when it is back. The note was not changed.");
+    assert.equal(failedText("Model error: out of memory", "edit"), "Model error: out of memory. The note was not changed.");
+    assert.equal(failedText("Model error: out of memory", "question"), "Model error: out of memory");
+    assert.equal(failedText("Model error: out of memory", "new"), "Model error: out of memory");
+  });
+});
+
+// An edit goes into the note once all of it is written: a slow one showed
+// "Editing the note…" and nothing else for minutes.
+describe("an edit while it is written", () => {
+  it("says how much is written", () => {
+    assert.equal(writtenSoFar(""), "");
+    assert.equal(writtenSoFar("Water"), "1 word");
+    assert.equal(writtenSoFar("# Packing list\n\n- Water\n- Map"), "7 words");
+  });
+
+  it("is what the Local AI status says while an edit is written, and gone once it goes in", async () => {
+    const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    assert.match(source, /\} else if \(mode === "edit"\) \{[^}]*const now = writtenSoFar\(text\);\n\s+if \(now !== written\) \{\n\s+written = now;\n\s+current\.showWorking\(\);/);
+    assert.match(source, /current\.status = `\$\{notice\}\$\{wait \|\| verb\}…\$\{!wait && written \? " " \+ written : ""\}/);
+    assert.match(source, /verb = `Putting the changes in \$\{scope\.label\}`;\n\s+written = "";/);
+    assert.match(source, /showError\(failedText\(message, mode\)\);/);
   });
 });
 

@@ -162,6 +162,21 @@ export function countWords(text) {
   return (String(text || "").match(/\S+/g) || []).length;
 }
 
+// How much an edit has written while it writes, for the status: nothing of
+// it goes into the note until all of it is in. "85 words", or "".
+export function writtenSoFar(text) {
+  const words = countWords(text);
+  return words ? `${words} ${words === 1 ? "word" : "words"}` : "";
+}
+
+// Why a run failed, and for an edit that the note is as it was: nothing of
+// an edit goes in until all of it is written.
+export function failedText(message, mode) {
+  const said = String(message || "").trim() || "Something went wrong.";
+  if (mode !== "edit") return said;
+  return `${/[.!?\u2026]$/.test(said) ? said : said + "."} The note was not changed.`;
+}
+
 // One piece of a streamed answer: a string, or an object with the answer's
 // next words in content and, from a thinking model, its reasoning apart.
 export function deltaParts(value) {
