@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { streamChat, whenSent, combinePrompts, StalledError, waitStatus } from "../ai-run.js";
+import { streamChat, whenSent, combinePrompts, StalledError, waitStatus, sendsPrompt } from "../ai-run.js";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,6 +35,23 @@ describe("what a prompt sent meanwhile does", () => {
     assert.equal(combinePrompts(["  one  "]), "one");
     assert.equal(combinePrompts(["", "  "]), "");
     assert.equal(combinePrompts(["Make a table of animals", "add their lifespan"]), "Do all of these in one answer:\n\n1. Make a table of animals\n\n2. add their lifespan");
+  });
+});
+
+// Enter made a new line, and only Ctrl/Cmd+Enter sent: in AI Chat, Enter
+// sends.
+describe("the keys that send a prompt", () => {
+  it("sends on Enter and Ctrl/Cmd+Enter, and Shift+Enter makes a new line", () => {
+    assert.equal(sendsPrompt({ key: "Enter" }), true);
+    assert.equal(sendsPrompt({ key: "Enter", metaKey: true }), true);
+    assert.equal(sendsPrompt({ key: "Enter", ctrlKey: true }), true);
+    assert.equal(sendsPrompt({ key: "Enter", shiftKey: true }), false);
+  });
+
+  it("leaves an input method's Enter and every other key alone", () => {
+    assert.equal(sendsPrompt({ key: "Enter", isComposing: true }), false);
+    for (const key of ["a", " ", "Tab", "Escape", "ArrowDown"]) assert.equal(sendsPrompt({ key }), false);
+    assert.equal(sendsPrompt(null), false);
   });
 });
 

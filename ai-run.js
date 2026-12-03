@@ -115,6 +115,13 @@ export function whenSent({ running = false, writing = false } = {}) {
   return writing ? "queue" : "restart";
 }
 
+// Whether a key in the prompt box sends the prompt: Enter does, as in
+// AI Chat, and so does Ctrl/Cmd+Enter. Shift+Enter makes a new line, and
+// an Enter that picks a word for an input method is its own.
+export function sendsPrompt(event) {
+  return event?.key === "Enter" && !event.shiftKey && !event.isComposing;
+}
+
 // Several prompts as one.
 export function combinePrompts(prompts) {
   const list = [].concat(prompts).map((p) => String(p ?? "").trim()).filter(Boolean);

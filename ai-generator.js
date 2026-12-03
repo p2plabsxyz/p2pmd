@@ -22,7 +22,7 @@ import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
 import { stripThink, countWords, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
-import { streamChat, whenSent, combinePrompts, waitStatus } from "./ai-run.js";
+import { streamChat, whenSent, combinePrompts, waitStatus, sendsPrompt } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
 import { createJobStore, dropStoppedBefore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
@@ -33,7 +33,7 @@ import { historyRows, promptLine, resultOf, useBlocked } from "./ai-history.js";
 const APP_ID = "p2pmd";
 const AI_PROMPT_STORAGE = "p2pmd-ai-prompt";
 const SETTINGS_URL = "peersky://settings/llm";
-const GENERATE_TITLE = "Generate (Ctrl/Cmd+Enter)";
+const GENERATE_TITLE = "Generate (Enter)";
 const MODE_LABELS = {
   new: "Generate new",
   edit: "Edit draft",
@@ -1443,7 +1443,7 @@ generateButton.addEventListener("click", () => {
 sendPromptButton.addEventListener("click", sendPrompt);
 
 aiPromptBox.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
+  if (!sendsPrompt(event)) return;
   event.preventDefault();
   sendPrompt();
 });

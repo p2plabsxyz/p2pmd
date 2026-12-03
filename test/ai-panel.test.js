@@ -35,6 +35,16 @@ describe("the prompt box", () => {
     assert.ok(box[1].trim());
     assert.equal(box[2], "");
   });
+
+  // Enter made a new line, and only Ctrl/Cmd+Enter sent (ai-run.js
+  // sendsPrompt): in AI Chat, Enter sends.
+  it("sends on Enter, and the buttons say so", () => {
+    assert.match(generator, /aiPromptBox\.addEventListener\(["']keydown["'], \(event\) => \{\s+if \(!sendsPrompt\(event\)\) return;/);
+    assert.match(generator, /const GENERATE_TITLE = ["']Generate \(Enter\)["'];/);
+    assert.match(html, /id="generateButton"[^>]*title="Generate \(Enter\)"/);
+    assert.match(html, /id="sendPromptButton"[^>]*title="Send this prompt too \(Enter\)"/);
+    assert.doesNotMatch(generator + html, /Ctrl\/Cmd\+Enter/);
+  });
 });
 
 describe("the panel's scroll boxes", () => {
