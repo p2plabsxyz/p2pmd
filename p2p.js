@@ -152,6 +152,11 @@ const HOST_AWAY_NOTICE_MS = 3000;
 // page waiting, then open an empty note that lost what was typed into it.
 const HOST_LOOK_MS = 15000;
 const NO_HOST_MESSAGE = "Nobody has this note open right now. Try again when its host opens it.";
+// A note this computer hosts opens from its own copy. Hosting it again waits
+// a few seconds for the network, and that wait put a spinner over a note
+// that was already here. It is read only until it is open, so nothing typed
+// meanwhile is lost.
+let noteOpening = false;
 let isRecoveringYjsState = false;
 const MAX_PENDING_UPDATE_BYTES = 2 * 1024 * 1024;
 const Y_ORIGIN_REMOTE = "remote-sse";
@@ -2427,6 +2432,7 @@ export function showSlideAtCaret() {
 }
 
 function canEdit() {
+  if (noteOpening) return false;
   return !currentRoomUrl || currentRole === "host" || (hostReachable && seededFromHost);
 }
 
@@ -2859,9 +2865,14 @@ async function connectToRoom(localUrl, role = "client") {
     }
   }
 
-  if (snapshotContent !== markdownInput.value) {
-    markdownInput.value = snapshotContent;
-    renderPreview();
+  // A note shown from this computer's copy while it opened is not the room's
+  // yet: the room is given it as when the editor was empty.
+  const shown = noteOpening ? "" : markdownInput.value;
+  if (snapshotContent !== shown) {
+    if (snapshotContent !== markdownInput.value) {
+      markdownInput.value = snapshotContent;
+      renderPreview();
+    }
     if (hasRoomSnapshot && (!serverHadMeaningful || role === "host")) {
       await postContentNow();
     }
@@ -3282,6 +3293,32 @@ async function enterJoinedRoom(key, data, options, resolvedState, role) {
   scheduleDraftSave();
 }
 
+// A note this computer hosts, on screen at once from its own copy while it
+// opens, with its key, and read only. With no copy here the spinner stays.
+function showNoteWhileOpening(key) {
+  const text = loadRoomDraft(key);
+  if (!hasMeaningfulContent(text)) return;
+  noteOpening = true;
+  markdownInput.value = text;
+  renderPreview();
+  roomKeyLabel.textContent = key;
+  localUrlLabel.textContent = "Opening…";
+  localUrlLabel.removeAttribute("href");
+  roomRoleBadge?.classList.add("hidden");
+  roomStatus.classList.remove("hidden");
+  disconnectButton.disabled = true;
+  updateEditable();
+  showSpinner(false);
+  setView("editor");
+}
+
+function endNoteOpening() {
+  if (!noteOpening) return;
+  noteOpening = false;
+  disconnectButton.disabled = false;
+  updateEditable();
+}
+
 async function joinRoom(key, state = {}) {
   clearSetupError();
   showSpinner(true);
@@ -3294,6 +3331,7 @@ async function joinRoom(key, state = {}) {
   let lastError = null;
   try {
     const shouldRehost = Boolean(resolvedState.hosted || resolvedState.isHosted || resolvedState.creator);
+    if (shouldRehost) showNoteWhileOpening(key);
     // A note on more than one of this person's devices is joined before it is
     // hosted, so two of them never host it at once and drift apart. Only when
     // nobody answers does this device host its own copy, and with no copy
@@ -3376,6 +3414,7 @@ async function joinRoom(key, state = {}) {
   } finally {
     setLoadingMessage("");
     showSpinner(false);
+    endNoteOpening();
   }
 }
 
