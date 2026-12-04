@@ -3492,6 +3492,12 @@ async function disconnectRoom() {
   setPrivacyChoice(true);
   hostReachable = false;
   seededFromHost = false;
+  // Its text and title are kept above. Nothing of them stays in the editor:
+  // the next note opens on an empty one, as after a reload, and its draft
+  // takes no title from this one.
+  markdownInput.value = "";
+  if (titleInput) titleInput.value = "";
+  renderPreview();
   setHostAway(false);
   updateEditable();
   announceNote();
