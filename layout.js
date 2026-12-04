@@ -88,10 +88,12 @@ viewSlidesButton?.addEventListener("click", (event) => {
   if (window.isSlideMode) event.stopImmediatePropagation();
 }, { capture: true });
 
-// So does a deck Local AI wrote into a note that was no deck before.
-document.addEventListener("p2pmd:became-slides", () => {
-  if (view === "edit") setView("split");
-});
+// So does a deck or a paper Local AI wrote into a note that was neither.
+for (const made of ["p2pmd:became-slides", "p2pmd:became-paper"]) {
+  document.addEventListener(made, () => {
+    if (view === "edit") setView("split");
+  });
+}
 
 // ---- The bar between the editor and the preview ----
 

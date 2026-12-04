@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { buildMessages, chooseMode, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutPlaceholders, withoutSlideMarks } from "../ai-text.js";
+import { buildMessages, chooseMode, formatFor, hasSlideMarks, modeFor, toSlides, wantsSlides, withoutPlaceholders, withoutSlideMarks } from "../ai-text.js";
 import { editScope } from "../ai-edit.js";
 
 // A real run, kept to try again: AI Chat listed the ten fastest animals, then
@@ -46,7 +46,7 @@ describe("fastest animals: table with speed and lifespan, then a site", () => {
     const { prompt, memory } = FASTEST_ANIMALS;
     assert.equal(wantsSlides(prompt), false);
     assert.equal(modeFor([prompt], ""), "new");
-    const [system, user] = buildMessages("new", prompt, "", memory, { slides: wantsSlides(prompt) });
+    const [system, user] = buildMessages("new", prompt, "", memory, { format: formatFor(prompt, "", "new") });
     assert.doesNotMatch(system.content, /---|slide/i);
     assert.equal(user.content, prompt);
     assert.match(system.content, /fastest animals/);
@@ -88,7 +88,7 @@ describe("slides when asked for", () => {
   });
 
   it("tells the model how to write them, and keeps the marks", () => {
-    const [system] = buildMessages("new", "Make slides about the fastest animals", "", "", { slides: true });
+    const [system] = buildMessages("new", "Make slides about the fastest animals", "", "", { format: "slides" });
     assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
     const deck = "# Fastest animals\n\n---\n\n# Peregrine falcon\n\n389 km/h";
     assert.equal(hasSlideMarks(deck), true);
@@ -96,10 +96,10 @@ describe("slides when asked for", () => {
 
   it("edits slides as slides, and a document as a document", () => {
     const deck = "# One\n\n---\n\n# Two";
-    const [deckSystem] = buildMessages("edit", "fix the typos", deck, "", { slides: hasSlideMarks(deck) });
+    const [deckSystem] = buildMessages("edit", "fix the typos", deck, "", { format: formatFor("fix the typos", deck, "edit") });
     assert.match(deckSystem.content, /a line with only --- on it/);
     const doc = "# Notes\n\nSome text.";
-    const [docSystem] = buildMessages("edit", "add a table", doc, "", { slides: hasSlideMarks(doc) || wantsSlides("add a table") });
+    const [docSystem] = buildMessages("edit", "add a table", doc, "", { format: formatFor("add a table", doc, "edit") });
     assert.doesNotMatch(docSystem.content, /---|slide/i);
   });
 
@@ -110,7 +110,11 @@ describe("slides when asked for", () => {
 
   it("only rewrites the dashes in a document that slides were not asked for", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(source, /const slidesAsked = wantsSlides\(prompts\.join\("\\n"\)\);\n\s+const slides = slidesAsked \|\| \(mode === "edit" && hasSlideMarks\(source\)\);/);
+    assert.match(source, /const format = formatFor\(asks, source, mode\);\n\s+const slides = format === "slides";/);
+    assert.equal(formatFor("fix the typos", "# One\n\n---\n\n# Two", "edit"), "slides");
+    assert.equal(formatFor("fix the typos", "# Notes", "edit"), "");
+    assert.equal(formatFor("Make slides about bees", "", "new"), "slides");
+    assert.equal(formatFor("Make slides about bees", "# Notes", "question"), "");
     assert.match(source, /if \(!slides\) text = withoutSlideMarks\(text\);/);
     assert.match(source, /if \(!slides\) output = withoutSlideMarks\(output\)\.trim\(\);/);
   });
@@ -135,7 +139,7 @@ describe("slides the way the slides view splits them", () => {
   });
 
   it("tells the model the exact format, with a sample that splits and has no speaker notes to copy", () => {
-    const [system] = buildMessages("new", "Make slides about bees", "", "", { slides: true });
+    const [system] = buildMessages("new", "Make slides about bees", "", "", { format: "slides" });
     assert.match(system.content, /a line with only --- on it, with an empty line before it and an empty line after it/);
     const mark = "Example of the format only. Write your own words, never these:\n\n";
     const sample = system.content.slice(system.content.indexOf(mark) + mark.length);
@@ -144,7 +148,7 @@ describe("slides the way the slides view splits them", () => {
     // The sentence a small model copied into notes is gone, from a new deck and an edit.
     assert.doesNotMatch(system.content, /Say who you are/);
     assert.doesNotMatch(sample, /Speaker notes/);
-    const [edit] = buildMessages("edit", "Make it slides", "# Bees", "", { slides: true });
+    const [edit] = buildMessages("edit", "Make it slides", "# Bees", "", { format: "slides" });
     assert.doesNotMatch(edit.content, /Say who you are/);
   });
 
@@ -214,7 +218,7 @@ describe("slides the way the slides view splits them", () => {
   it("makes the answer slides before it goes into the note, new or edited", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
     assert.match(source, /else if \(mode !== "question" && scope\?\.kind !== "heading"\) \{/);
-    assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && slidesAsked\);/);
+    assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && wantsSlides\(asks\)\);/);
     assert.match(source, /output = toSlides\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ original: part, whole \}\)\.trim\(\);/);
   });
 });
@@ -255,13 +259,13 @@ describe("slides asked in a person's own words", () => {
     const at = NOTE.indexOf("- Offline");
     assert.equal(editScope(NOTE, prompt, { selStart: at, selEnd: at + 10, wholeNote: true }).kind, "selection");
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(source, /editScope\(source, prompts\.join\("\\n"\), \{ \.\.\.freshSelection\(\), wholeNote: slidesAsked && !hasSlideMarks\(source\) \}\)/);
+    assert.match(source, /editScope\(source, asks, \{ \.\.\.freshSelection\(\), wholeNote: makesOver\(asks, source, mode\) \}\)/);
   });
 
   it("shows the slides of a note it made into a deck, as the slides button does", async () => {
     const generator = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(generator, /if \(record\.applied && !hasSlideMarks\(source\) && hasSlideMarks\(markdownInput\.value\)\) document\.dispatchEvent\(new CustomEvent\("p2pmd:became-slides"\)\);/);
+    assert.match(generator, /if \(record\.applied && hasSlideMarks\(markdownInput\.value\) && \(fresh \|\| !hasSlideMarks\(source\)\)\) document\.dispatchEvent\(new CustomEvent\("p2pmd:became-slides"\)\);/);
     const layout = await readFile(new URL("../layout.js", import.meta.url), "utf8");
-    assert.match(layout, /document\.addEventListener\("p2pmd:became-slides", \(\) => \{\n\s+if \(view === "edit"\) setView\("split"\);\n\}\);/);
+    assert.match(layout, /for \(const made of \["p2pmd:became-slides", "p2pmd:became-paper"\]\) \{\n\s+document\.addEventListener\(made, \(\) => \{\n\s+if \(view === "edit"\) setView\("split"\);/);
   });
 });

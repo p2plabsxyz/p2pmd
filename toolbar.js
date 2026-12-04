@@ -19,6 +19,9 @@ export function initToolbar() {
   setupKeyboardShortcuts();
   setupToolbarButtons();
   initTemplates();
+  // A paper Local AI wrote into the note shows as pages, as the Research
+  // Paper template's do: they take LaTeX mode (ai-generator.js).
+  document.addEventListener("p2pmd:became-paper", () => setLatexMode(true));
   latexModeEnabled = loadPersistedLatexMode();
   window.latexModeEnabled = latexModeEnabled;
   syncIeeeModeFromMarker(markdownInput.value || "");

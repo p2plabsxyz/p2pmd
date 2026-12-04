@@ -16,7 +16,7 @@
 //
 // Text only, so it can be tested without a page; ai-generator.js applies it.
 import { headingsOf } from "./outline.js";
-import { withoutChatter } from "./ai-text.js";
+import { hasPaperMark, withoutChatter } from "./ai-text.js";
 
 // Above this many separate changes the part goes in as one.
 export const MAX_HUNKS = 40;
@@ -200,7 +200,8 @@ function lineKey(line) {
 
 // The model's words as the part's new text: without the code fence a model
 // may wrap an answer in, and with the part's heading back when it left only
-// that out.
+// that out. A paper's mark comes before its own title: a note made over into
+// a paper kept its old heading above the mark, and showed as no paper.
 export function cleanRewrite(part, output) {
   // Without "Here is the updated section:" and the like (ai-text.js).
   let text = withoutChatter(String(output ?? "").replace(/\r\n?/g, "\n"), { original: part });
@@ -209,7 +210,7 @@ export function cleanRewrite(part, output) {
   text = text.replace(/^\n+/, "").trimEnd();
   const lines = String(part ?? "").split("\n");
   const first = text.split("\n").find((line) => line.trim()) || "";
-  if (isHeading(lines[0]) && text && !isHeading(first)) {
+  if (isHeading(lines[0]) && text && !isHeading(first) && !hasPaperMark(text)) {
     // The heading, and the blank lines under it, as they were.
     let body = 1;
     while (body < lines.length && !lines[body].trim()) body++;

@@ -353,7 +353,7 @@ describe("a question about a long note", () => {
   it("is what the page does for a question, with a shorter answer and a line that says so", async () => {
     const page = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
     assert.ok(page.includes("fitted = noteForQuestion(prompt, source, noteRoom(contextTokens, { used: memText.length }));"));
-    assert.ok(page.includes("buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { slides, parts: fitted?.cut === true });"));
+    assert.ok(page.includes("buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { format, parts: fitted?.cut === true, makeOver });"));
     assert.ok(page.includes("maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };"));
     assert.ok(page.includes("so it read the parts that match your question. The note was not changed."));
   });

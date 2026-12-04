@@ -63,6 +63,7 @@ import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdow
 import { PAPER_PAGES_CSS, PAPER_PRINT_PAGE_CSS } from "./paper-pages.js";
 import { NOTE_CSS, NOTE_PAGE_CSS, fitNoteTables } from "./note-styles.js";
 import { initToolbar, applySynchronizedLatexMode } from "./toolbar.js";
+import { SLIDES_TEMPLATE } from "./templates.js";
 import { describeP2pmdNote, p2pmdNoteTitle } from "./note-title.js";
 import { SETUP_ICONS } from "./setup-icons.js";
 import {
@@ -3926,37 +3927,7 @@ function attachInlineSlidesListeners() {
 }
 
 function insertSlidesTemplate(skipConfirmation = false) {
-  const template = `# Welcome to Your Presentation
-
-Your first slide content goes here
-
-<!-- Speaker notes: Introduce yourself and the topic -->
-
----
-
-# Slide 2: Key Points
-
-- Point 1
-- Point 2
-- Point 3
-
-<!-- Speaker notes: Elaborate on each point -->
-
----
-
-# Slide 3: More Content
-
-Add your content here
-
-<!-- Speaker notes: Add additional context -->
-
----
-
-# Thank You!
-
-Any questions?
-
-<!-- Speaker notes: Open floor for Q&A -->`;
+  const template = SLIDES_TEMPLATE;
   
   if (!skipConfirmation && markdownInput.value.trim().length > 0) {
     const confirmed = confirm("This will clear your notes and give you a slides template. Continue?");

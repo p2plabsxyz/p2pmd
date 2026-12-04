@@ -21,7 +21,8 @@ import {
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, modeFor, wantsSlides, hasSlideMarks, withoutSlideMarks, toSlides, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
+import { stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, modeFor, isQuestion, wantsSlides, formatFor, makesOver, hasSlideMarks, hasPaperMark, withoutSlideMarks, toSlides, toPaper, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
+import { isUntouchedTemplate } from "./templates.js";
 import { streamChat, whenSent, combinePrompts, waitStatus, sendsPrompt } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
 import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
@@ -1077,14 +1078,19 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   source = source ?? base;
   undoTo = undoTo ?? base;
   const prompt = combinePrompts(prompts);
-  const mode = modeFor(prompts, source);
-  // The note turns into slides only when slides were asked for, or it is
-  // slides already.
-  const slidesAsked = wantsSlides(prompts.join("\n"));
-  const slides = slidesAsked || (mode === "edit" && hasSlideMarks(source));
+  const asks = prompts.join("\n");
+  // A template just as it was put in is written anew, in its own kind.
+  const fresh = isUntouchedTemplate(source) && !prompts.every(isQuestion);
+  const mode = modeFor(prompts, fresh ? "" : source);
+  // The note turns into slides or a paper only when one was asked for, or it
+  // is one already.
+  const format = formatFor(asks, source, mode);
+  const slides = format === "slides";
   // An edit is kept to the part of the note it is about (ai-edit.js). Slides
-  // asked of a note that is no deck yet make all of it one.
-  const scope = mode === "edit" ? editScope(source, prompts.join("\n"), { ...freshSelection(), wholeNote: slidesAsked && !hasSlideMarks(source) }) : null;
+  // or a paper asked of a note that is not one yet make all of it one, from
+  // the note as it is.
+  const scope = mode === "edit" ? editScope(source, asks, { ...freshSelection(), wholeNote: makesOver(asks, source, mode) }) : null;
+  const makeOver = scope?.kind === "note" && makesOver(asks, source, mode);
   const part = scope ? source.slice(scope.start, scope.end) : "";
   const controller = new AbortController();
   const store = jobs;
@@ -1205,7 +1211,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     }
     const messages = scope && scope.kind !== "note"
       ? editMessages(prompt, part, memText, { heading: scope.kind === "heading", slides: slides ? EDIT_SLIDES : "" })
-      : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { slides, parts: fitted?.cut === true });
+      : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { format, parts: fitted?.cut === true, makeOver });
     if (!controller.signal.aborted) {
       const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };
       if (current.model !== undefined) args.model = current.model;
@@ -1281,8 +1287,13 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     // shape the model wrote them in (ai-text.js). A deck asked for whole is
     // made whole; part of a deck, or a deck edited for something else,
     // keeps its slides as they are.
-    const whole = !scope || (scope.kind === "note" && slidesAsked);
+    const whole = !scope || (scope.kind === "note" && wantsSlides(asks));
     output = toSlides(scope ? withoutChatter(output, { original: part }) : output, { original: part, whole }).trim();
+  }
+  if (format === "paper" && mode !== "question" && scope?.kind !== "heading") {
+    // A paper as the preview lays it out (ai-text.js): made whole when it
+    // was asked for whole, else with its mark kept on top.
+    output = toPaper(scope ? withoutChatter(output, { original: part }) : output, { whole: !scope || makeOver, original: part, prompt }).trim();
   }
   const held = live ? endAiWriting() : { kept: true };
   if (live) renderNow();
@@ -1291,7 +1302,9 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   // while Stop still shows.
   let edit = null;
   if (mode === "edit" && output && !loop && !failure && !controller.signal.aborted && !current.left && !current.cleared) {
-    const plan = planEdit(part, output, { note: source, kind: scope.kind, keepTail: !asksForLess(prompt) });
+    // A note made over is all new: an answer shorter than the note is not one
+    // that ran out of room.
+    const plan = planEdit(part, output, { note: source, kind: scope.kind, keepTail: !makeOver && !asksForLess(prompt) });
     edit = { plan, applied: [], missed: 0, away: markdownInput.readOnly };
     if (!plan.reject && !edit.away) {
       verb = `Putting the changes in ${scope.label}`;
@@ -1436,8 +1449,10 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     }
   }
 
-  // A note this made into slides shows them (layout.js).
-  if (record.applied && !hasSlideMarks(source) && hasSlideMarks(markdownInput.value)) document.dispatchEvent(new CustomEvent("p2pmd:became-slides"));
+  // A note this made into slides or a paper shows it (layout.js), and a
+  // paper's pages take LaTeX mode, which its template turns on (toolbar.js).
+  if (record.applied && hasSlideMarks(markdownInput.value) && (fresh || !hasSlideMarks(source))) document.dispatchEvent(new CustomEvent("p2pmd:became-slides"));
+  else if (record.applied && hasPaperMark(markdownInput.value) && (fresh || !hasPaperMark(source))) document.dispatchEvent(new CustomEvent("p2pmd:became-paper"));
   // Saved to AI memory by now: History lists it as any other.
   historyChanged();
   // What was sent while it wrote runs now, on the note as it is.
