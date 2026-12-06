@@ -65,6 +65,7 @@ import { NOTE_CSS, NOTE_PAGE_CSS, fitNoteTables } from "./note-styles.js";
 import { initToolbar, applySynchronizedLatexMode } from "./toolbar.js";
 import { SLIDES_TEMPLATE } from "./templates.js";
 import { describeP2pmdNote, p2pmdNoteTitle } from "./note-title.js";
+import { p2pmdTabTitle } from "./tab-title.js";
 import { SETUP_ICONS } from "./setup-icons.js";
 import {
   collectRecentNotes,
@@ -4675,7 +4676,20 @@ function setView(view) {
   if (setupPage) setupPage.classList.toggle("hidden", view !== "setup");
   if (editorPage) editorPage.classList.toggle("hidden", view !== "editor");
   if (view === "onboarding") syncOnboardingInput();
+  syncTabTitle();
 }
+
+// The tab says which note is open (tab-title.js): on every view, after every
+// render (typing, a peer's edit, the AI) and as the document title is typed.
+function syncTabTitle() {
+  const title = p2pmdTabTitle({
+    inNote: Boolean(editorPage) && !editorPage.classList.contains("hidden"),
+    title: titleInput?.value,
+    content: markdownInput?.value,
+  });
+  if (document.title !== title) document.title = title;
+}
+document.addEventListener("p2pmd:rendered", syncTabTitle);
 
 function setPrivacyChoice(isPrivate) {
   privateMode.checked = isPrivate;
@@ -5087,6 +5101,7 @@ markdownInput.addEventListener("drop", async (e) => {
 if (titleInput) {
   titleInput.addEventListener("input", () => {
     scheduleDraftSave();
+    syncTabTitle();
   });
 }
 
