@@ -25,8 +25,8 @@ export const MAX_TRANSFER_NOTES = 5;
 // A device takes at most 4 MiB in one file, so the text stays well under it.
 export const MAX_TRANSFER_TEXT_BYTES = 3 * 1024 * 1024;
 
-const ROOM_STATE_PREFIX = "p2pmd-room-";
-const ROOM_CONTENT_PREFIX = "p2pmd-room-content-";
+export const ROOM_STATE_PREFIX = "p2pmd-room-";
+export const ROOM_CONTENT_PREFIX = "p2pmd-room-content-";
 // Kept under the same prefix as the room states, and never one of them.
 const NOT_ROOM_STATES = [ROOM_CONTENT_PREFIX, "p2pmd-room-line-attributions-", "p2pmd-room-local-line-attributions-"];
 const DISPLAY_NAME_KEY = "p2pmd-display-name";
@@ -160,8 +160,8 @@ export function normalizeNotesTransfer(value) {
 
 // Each note once, by its hs:// key, with the newest state stored for it. A
 // state is written under the key with and without hs://, and either is the
-// same note.
-function readRoomStates(storage) {
+// same note. notes-agent.js reads them the same way.
+export function readRoomStates(storage) {
   const states = new Map();
   for (const name of storageKeys(storage)) {
     if (!name.startsWith(ROOM_STATE_PREFIX) || NOT_ROOM_STATES.some((prefix) => name.startsWith(prefix))) continue;
@@ -181,14 +181,14 @@ function readRoomStates(storage) {
   return states;
 }
 
-function writeState(storage, key, state) {
+export function writeState(storage, key, state) {
   const payload = JSON.stringify(state);
   for (const name of [key, key.slice("hs://".length)]) {
     safeSet(storage, `${ROOM_STATE_PREFIX}${name}`, payload);
   }
 }
 
-function readContent(storage, key) {
+export function readContent(storage, key) {
   for (const name of [key, key.slice("hs://".length)]) {
     const value = safeGet(storage, `${ROOM_CONTENT_PREFIX}${name}`);
     if (typeof value === "string") return value;
@@ -197,7 +197,7 @@ function readContent(storage, key) {
 }
 
 // The same test the editor uses to decide whether to host a note again.
-function isHosted(state) {
+export function isHosted(state) {
   return Boolean(state.hosted || state.isHosted || state.creator);
 }
 
@@ -229,7 +229,7 @@ function byteLength(text) {
   return new TextEncoder().encode(text).length;
 }
 
-function safeGet(storage, name) {
+export function safeGet(storage, name) {
   try {
     return storage.getItem(name);
   } catch {
@@ -237,8 +237,12 @@ function safeGet(storage, name) {
   }
 }
 
-function safeSet(storage, name, value) {
+// Whether it was stored: a full storage throws.
+export function safeSet(storage, name, value) {
   try {
     storage.setItem(name, value);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }

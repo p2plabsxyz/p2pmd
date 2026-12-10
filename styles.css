@@ -61,7 +61,6 @@ main {
 }
 
 #editor-page {
-  padding-bottom: 55px;
   /* Shrink to the window instead of growing to fit the preview. */
   min-height: 0;
 }
@@ -451,6 +450,44 @@ main {
   gap: 0.5rem;
 }
 
+/* Ten notes at a time, with small buttons to the others. */
+.history-pages {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: center;
+}
+
+.history-pages.hidden {
+  display: none;
+}
+
+.history-page-button {
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  color: var(--link-accent);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.3rem 0.75rem;
+}
+
+.history-page-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.history-page-button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--setup-accent) 45%, var(--panel-border));
+}
+
+.history-page-label {
+  color: var(--muted-text);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .history-row {
   align-items: center;
   background: var(--panel-bg);
@@ -730,6 +767,12 @@ main {
   cursor: pointer;
 }
 
+/* While a note opens: leaving then would bring it back once it is open. */
+#disconnect-room:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
 #room-status .role-badge {
   display: inline-flex;
   align-items: center;
@@ -847,15 +890,286 @@ main {
   display: none;
 }
 
+/* The outline beside the editor and the preview (layout.js). */
+#editor-body {
+  display: flex;
+  gap: var(--gap);
+  flex: 1;
+  min-height: 40vh;
+}
+
+/* Edit by default: the editor alone, the whole width. */
 #editor-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   /* Without an explicit row the implicit one sizes to content, so a long
      preview stretches the panel and the window ends up the only scrollbar. */
   grid-template-rows: minmax(0, 1fr);
   gap: var(--gap);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Split: side by side, at the share the bar between them was dragged to. */
+#editor-panel[data-view="split"] {
+  grid-template-columns: minmax(0, var(--editor-share, 1fr)) 10px minmax(0, var(--preview-share, 1fr));
+  column-gap: 0;
+}
+
+#editor-panel[data-view="edit"] > #preview-container,
+#editor-panel[data-view="preview"] > #editor-left-column,
+#editor-panel:not([data-view="split"]) > #split-divider {
+  display: none;
+}
+
+/* A thin bar, a line on it while it is held or has the focus. */
+#editor-panel > #split-divider {
+  position: relative;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#split-divider::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+#split-divider:hover::after,
+#split-divider:focus-visible::after,
+.resizing-split #split-divider::after {
+  background: var(--link-accent);
+}
+
+#split-divider:focus-visible {
+  outline: none;
+}
+
+/* While the bar is dragged, the pointer drags it and selects nothing. */
+.resizing-split,
+.resizing-split * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+/* The view buttons and the outline's, in the note's header. */
+.view-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.view-button,
+.view-modes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.view-button .view-icon {
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: url("./assets/svg/list-ul.svg") center / contain no-repeat;
+  mask: url("./assets/svg/list-ul.svg") center / contain no-repeat;
+}
+
+.view-button[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--link-accent) 60%, transparent);
+  color: var(--link-accent);
+}
+
+.view-button[aria-expanded="true"] * {
+  color: inherit;
+}
+
+.view-modes {
+  display: inline-flex;
+}
+
+.view-modes button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.view-modes button:first-child {
+  margin-left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.view-modes button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.view-modes button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--link-accent);
+  background: var(--link-accent);
+  color: var(--btn-on-primary);
+}
+
+.view-button:focus-visible,
+.view-modes button:focus-visible,
+.outline-link:focus-visible,
+.outline-close:focus-visible {
+  position: relative;
+  outline: 2px solid var(--link-accent);
+  outline-offset: 2px;
+}
+
+/* The outline: the note's headings, nested by level. */
+#outline-panel {
+  display: none;
+  flex: 0 0 15rem;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  overflow: hidden;
+}
+
+#editor-body.outline-open > #outline-panel {
+  display: flex;
+}
+
+.outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.5rem 0.4rem 0.8rem;
+}
+
+.outline-head h2 {
+  color: var(--muted-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.outline-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-text);
+}
+
+.outline-close::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: url("./assets/svg/x-lg.svg") center / contain no-repeat;
+  mask: url("./assets/svg/x-lg.svg") center / contain no-repeat;
+}
+
+.outline-close:hover {
+  background: color-mix(in srgb, var(--browser-theme-text-color) 8%, transparent);
+  color: var(--browser-theme-text-color);
+}
+
+.outline-empty {
+  padding: 0.25rem 0.8rem;
+  color: var(--muted-text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.outline-empty.hidden {
+  display: none;
+}
+
+.outline-list,
+.outline-list ul {
+  list-style: none;
+}
+
+.outline-list {
   flex: 1;
-  min-height: 40vh;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 0.35rem 0.6rem;
+  scrollbar-width: none;
+}
+
+.outline-list::-webkit-scrollbar {
+  display: none;
+}
+
+.outline-list ul {
+  padding-left: 0.75rem;
+}
+
+.outline-link {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--browser-theme-text-color) 80%, transparent);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-level-1 > .outline-link {
+  font-weight: 700;
+}
+
+.outline-link:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--browser-theme-text-color) 7%, transparent);
+  color: var(--browser-theme-text-color);
+}
+
+/* The heading being read. */
+.outline-link[aria-current="location"] {
+  border-left-color: var(--link-accent);
+  background: color-mix(in srgb, var(--link-accent) 14%, transparent);
+  color: var(--browser-theme-text-color);
+}
+
+#outline-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1099;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+#outline-scrim.hidden {
+  display: none;
 }
 
 #editor-left-column {
@@ -1025,17 +1339,14 @@ main {
   border-radius: 8px !important;
 }
 
+/* A note's own look (fonts, spacing, tables, code, pictures) is
+   note-styles.js, shared with Export PDF and Publish. */
 #markdownPreview {
   padding: var(--gap);
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
   background: #ffffff;
-  color: #1a1a1a;
-}
-
-#markdownPreview * {
-  color: inherit;
 }
 
 /* Minimal scrollbar styling - only thumb, no track */
@@ -1089,6 +1400,7 @@ main {
 
 #slidesPreview .slides-content {
   flex: 1;
+  min-height: 0;
   width: 100%;
   display: flex;
   align-items: center;
@@ -1117,18 +1429,20 @@ main {
   display: none;
 }
 
+/* Room on each side for the arrows (.slides-nav), so they never cover text,
+   and a slide longer than the pane scrolls from its top. */
 #slidesPreview .slide {
   display: none;
-  width: 95%;
+  width: 100%;
   height: 95%;
-  padding: 2rem;
+  padding: 2rem calc(50px + 1rem);
   background: #ffffff;
   color: #1a1a1a !important;
   overflow-y: auto;
   text-align: center;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
 }
 
 #slidesPreview .slide * {
@@ -1184,6 +1498,7 @@ main {
   font-size: 1.2rem;
   line-height: 1.8;
   margin: 0 auto 1rem;
+  padding-left: 1.5em;
   display: inline-block;
   text-align: left;
 }
@@ -1273,8 +1588,7 @@ main {
 }
 
 .slides-nav.disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
+  visibility: hidden;
 }
 
 #slides-prev {
@@ -1498,42 +1812,11 @@ main {
 }
 
 #markdownPreview {
-  font-size: 1.05rem;
-  line-height: 1.5;
   padding-left: 16px;
 }
 
-#markdownPreview h1 { font-size: 2rem; margin: 0.6em 0 0.4em; }
-#markdownPreview h2 { font-size: 1.6rem; margin: 0.5em 0 0.35em; }
-#markdownPreview h3 { font-size: 1.35rem; margin: 0.45em 0 0.3em; }
-#markdownPreview h4 { font-size: 1.15rem; margin: 0.4em 0 0.25em; }
-#markdownPreview h5 { font-size: 1rem; margin: 0.35em 0 0.2em; }
-#markdownPreview h6 { font-size: 0.9rem; margin: 0.3em 0 0.15em; }
-
-#markdownPreview ul { list-style: disc; padding-left: 1.5em; margin: 0.4em 0; }
-#markdownPreview ol { list-style: decimal; padding-left: 1.5em; margin: 0.4em 0; }
-#markdownPreview ul ul { list-style: circle; }
-#markdownPreview li { margin: 0.15em 0; }
-
-#markdownPreview pre,
-#markdownPreview code {
-  font-family: 'FontWithASyntaxHighlighter', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  background: transparent;
-  border-radius: 6px;
-}
-
-#markdownPreview code {
-  padding: 0.15rem 0.35rem;
-}
-
-#markdownPreview pre {
-  padding: 0.75rem;
-  overflow: auto;
-}
-
 /* Tables had no style, so cells ran together with no borders. A table keeps
-   its own width and scrolls sideways when the pane is narrower. */
-#markdownPreview:not(.markdown-preview--ieee) table,
+   its own width and scrolls sideways when the slide is narrower. */
 #slidesPreview .slide table {
   display: block;
   max-width: 100%;
@@ -1549,8 +1832,6 @@ main {
   text-align: left;
 }
 
-#markdownPreview:not(.markdown-preview--ieee) th,
-#markdownPreview:not(.markdown-preview--ieee) td,
 #slidesPreview .slide th,
 #slidesPreview .slide td {
   min-width: 7ch;
@@ -1561,7 +1842,6 @@ main {
 }
 
 /* Headings name the column, so they set its width rather than wrapping. */
-#markdownPreview:not(.markdown-preview--ieee) th,
 #slidesPreview .slide th {
   background: #f6f8fa;
   font-weight: 700;
@@ -1569,63 +1849,291 @@ main {
 }
 
 /* A prose column still wraps rather than running on as one long line. */
-#markdownPreview:not(.markdown-preview--ieee) td,
 #slidesPreview .slide td {
   max-width: 46ch;
 }
 
+/* The bar under the note: publishing on the left, Local AI in the
+   middle, fetching on the right. It keeps to the bottom of the window but
+   takes room of its own, so a taller bar (the AI panel open, a narrow
+   window) never covers the end of the note. */
 #dweb-bottom {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  position: sticky;
+  bottom: calc(-1 * var(--gap));
+  z-index: 20;
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--half-gap);
-  padding: 8px;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--gap)) calc(-1 * var(--gap));
+  padding: 10px 12px;
   background: var(--browser-theme-background);
-  z-index: 20;
+  border-top: 1px solid var(--panel-border);
 }
 
 #dweb-container {
   display: flex;
-  flex-direction: row;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0 var(--half-gap);
+  gap: 8px 12px;
 }
 
 #dweb-container > * {
-  width: 100%;
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: var(--half-gap);
-  padding: 0 var(--half-gap);
+  gap: 6px;
 }
 
-.publish-controls {
+/* The two sides share what the middle leaves, so Local AI sits in the
+   middle, and each wraps onto a line of its own before it squeezes. */
+.publish-controls,
+#fetchContainer {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
+#fetchContainer {
+  justify-content: flex-end;
+}
+
+/* AI turned off in PeerSky's Settings: PeerSky marks its own pages
+   data-peersky-ai="off", and Local AI is not there at all. */
+html[data-peersky-ai="off"] #ai-toggle-container,
+html[data-peersky-ai="off"] #ai-container,
+html[data-peersky-ai="off"] #aiLogDialog,
+html[data-peersky-ai="off"] .ai-done {
+  display: none !important;
+}
+
+/* What Local AI put into the note, said above the bar once its panel has
+   closed, with Undo and Retry a click away for a while. */
+.ai-done {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: var(--half-gap);
+  gap: 8px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.ai-done.hidden {
+  display: none;
+}
+
+#ai-done-text {
+  min-width: 0;
+}
+
+#ai-toggle-container {
+  flex: none;
+}
+
+/* One look for every control in the bar and the AI panel. */
+#dweb-bottom select,
+#dweb-bottom input[type="text"],
+.bar-button,
+#toggleAiButton {
+  height: 32px;
+  margin: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1;
+}
+
+#dweb-bottom select,
+#dweb-bottom input[type="text"] {
+  padding: 0 10px;
+  background: var(--input-bg);
+  color: var(--browser-theme-text-color);
+}
+
+#dweb-bottom input[type="text"]::placeholder {
+  color: var(--muted-text);
+}
+
+/* The selects draw their own arrow, with room for it on the right. */
+.publish-controls > label {
+  display: inline-flex;
+  position: relative;
+}
+
+.publish-controls > label.hidden {
+  display: none;
+}
+
+.publish-controls > label::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  background: var(--muted-text);
+  -webkit-mask: url("./assets/svg/chevron-down.svg") center / contain no-repeat;
+  mask: url("./assets/svg/chevron-down.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+
+#dweb-bottom select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+}
+
+#titleInput {
+  width: 11rem;
+  min-width: 0;
+}
+
+#fetchCidInput {
+  flex: 1 1 auto;
+  width: 16.5rem;
+  max-width: 26rem;
+  min-width: 0;
+}
+
+.bar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--browser-theme-text-color);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bar-button:hover:not(:disabled) {
+  opacity: 1;
+  background: color-mix(in srgb, var(--browser-theme-text-color) 8%, transparent);
+}
+
+.bar-button.primary {
+  background: var(--link-accent);
+  border-color: var(--link-accent);
+  color: var(--btn-on-primary);
+}
+
+.bar-button.primary:hover:not(:disabled) {
+  background: var(--link-accent);
+  filter: brightness(1.1);
+}
+
+.bar-button.quiet {
+  border-color: transparent;
+  color: var(--muted-text);
+}
+
+.bar-button.quiet:hover:not(:disabled) {
+  color: var(--browser-theme-text-color);
+}
+
+.bar-button.stop {
+  background: color-mix(in srgb, #d14d68 14%, var(--browser-theme-background));
+  border-color: color-mix(in srgb, #d14d68 45%, var(--browser-theme-background));
+}
+
+.bar-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+#dweb-bottom :is(button, select):focus-visible,
+#dweb-bottom input[type="text"]:focus,
+.ai-prompt:has(#aiPromptBox:focus) {
+  outline: 2px solid var(--link-accent);
+  outline-offset: 1px;
+}
+
+#toggleAiButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 0 13px;
+  border-color: color-mix(in srgb, var(--link-accent) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link-accent) 12%, transparent);
+  color: color-mix(in srgb, var(--link-accent) 70%, var(--browser-theme-text-color));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#toggleAiButton * {
+  color: inherit;
+}
+
+#toggleAiButton:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--link-accent) 22%, transparent);
+}
+
+/* Open while its panel is. */
+#toggleAiButton[aria-expanded="true"] {
+  background: var(--link-accent);
+  border-color: var(--link-accent);
+  color: var(--btn-on-primary);
+}
+
+/* PeerSky's own robot, the one on the home page and in Settings. */
+.ai-toggle-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: url("peersky://static/assets/svg/robot.svg") center / contain no-repeat;
+  mask: url("peersky://static/assets/svg/robot.svg") center / contain no-repeat;
+}
+
+/* Still writing, with the panel closed. */
+#toggleAiButton.busy .ai-toggle-icon {
+  animation: ai-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ai-pulse {
+  50% {
+    opacity: 0.3;
+  }
 }
 
 #publishList {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--half-gap);
+  gap: 4px;
   list-style: none;
-  padding: 0 var(--half-gap);
   max-height: 22vh;
   overflow: auto;
+  font-size: 0.88rem;
+}
+
+#publishList:empty {
+  display: none;
 }
 
 #publishList li {
   display: flex;
   align-items: center;
-  gap: var(--half-gap);
+  gap: 6px;
+}
+
+#publishList li a {
+  color: var(--link-accent);
 }
 
 #publishList li span {
@@ -1642,162 +2150,541 @@ main {
   padding: 0 6px;
 }
 
-#ai-toggle-container {
-  display: flex;
-  justify-content: center;
-}
-
-#toggleAiButton {
-  white-space: nowrap;
-  padding: var(--half-gap);
-  cursor: pointer;
-}
-
-#toggleAiButton:hover {
-  opacity: 0.8;
-}
-
-#publishButton {
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-#publishButton:hover {
-  opacity: 0.8;
-}
-
-#fetchContainer {
-  justify-content: flex-end;
-  align-items: center;
-}
-
-#fetchCidInput {
-  margin-right: 2px;
-}
-
-#fetchButton {
-  cursor: pointer;
-}
-
-#fetchButton:hover {
-  opacity: 0.8;
-}
-
 #ai-container {
   display: flex;
   flex-direction: column;
-  gap: var(--half-gap);
-  padding: var(--gap);
-  border: 1px solid var(--browser-theme-primary-highlight);
-  border-radius: 8px;
-  background: var(--browser-theme-background);
-  max-height: 45vh;
+  gap: 8px;
+  max-height: 50vh;
   overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
 }
 
 #ai-container.hidden {
   display: none;
 }
 
-#aiPromptBox {
-  width: 100%;
-  padding: var(--gap);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--browser-theme-text-color);
-  border: 1px solid var(--browser-theme-primary-highlight);
-  border-radius: 8px;
-  font-size: 1rem;
-  resize: vertical;
-  font-family: var(--browser-theme-font-family);
+/* Its scroll boxes scroll without a bar: the panel, the prompt, the answer,
+   the model list and the dialogs. */
+#ai-container,
+#ai-container *,
+.ai-dialog,
+.ai-dialog * {
+  scrollbar-width: none;
 }
 
-#aiPromptBox:focus {
-    outline: 2px solid var(--browser-theme-primary-highlight);
+#ai-container::-webkit-scrollbar,
+#ai-container *::-webkit-scrollbar,
+.ai-dialog::-webkit-scrollbar,
+.ai-dialog *::-webkit-scrollbar {
+  display: none;
+}
+
+/* The note gives up some height while the panel is open. */
+#editor-page:has(#ai-container:not(.hidden)) #editor-body {
+  min-height: 30vh;
+}
+
+.ai-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.ai-head h2 {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Something newer in AI memory about the note: said quietly, and left to
+   the person. */
+.ai-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 8px 7px 12px;
+  border: 1px dashed color-mix(in srgb, var(--link-accent) 45%, var(--panel-border));
+  border-radius: 8px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.ai-suggest.hidden {
+  display: none;
+}
+
+#ai-suggest-text {
+  flex: 1 1 16rem;
+  min-width: 0;
+  color: var(--muted-text);
+}
+
+.ai-suggest-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-history-actions {
+  margin-top: 4px;
+  font-size: 0.8rem;
+}
+
+#ai-hint {
+  color: var(--muted-text);
+  font-size: 0.85rem;
+}
+
+/* To Settings > AI / LLMs, from the panel's corner. */
+.ai-settings {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -4px -4px auto;
+  border-radius: 6px;
+  color: var(--muted-text);
+}
+
+.ai-settings::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  -webkit-mask: url("./assets/svg/gear.svg") center / contain no-repeat;
+  mask: url("./assets/svg/gear.svg") center / contain no-repeat;
+}
+
+.ai-settings:hover {
+  background: color-mix(in srgb, var(--browser-theme-text-color) 8%, transparent);
+  color: var(--browser-theme-text-color);
+}
+
+.ai-settings:focus-visible {
+  outline: 2px solid var(--link-accent);
+  outline-offset: 2px;
+}
+
+/* The prompt, with the model it goes to under it, in one box. The box is
+   what grows taller, so its grip sits in the box's bottom right corner, not
+   at the prompt's, halfway down its side. */
+.ai-prompt {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 5.5rem;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  resize: vertical;
+}
+
+#aiPromptBox {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 3rem;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px 8px 0 0;
+  outline: none;
+  background: transparent;
+  color: var(--browser-theme-text-color);
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  resize: none;
+}
+
+.ai-prompt-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px 7px;
+}
+
+.ai-prompt-bar:not(:has(.model-pill:not([hidden]))) {
+  display: none;
+}
+
+.ai-model {
+  display: flex;
+  min-width: 0;
+}
+
+#ai-buttons .hidden {
+  display: none;
+}
+
+#aiPromptBox::placeholder {
+  color: var(--muted-text);
 }
 
 #ai-buttons {
   display: flex;
-  gap: var(--half-gap);
-  justify-content: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
-#ai-buttons button {
-  white-space: nowrap;
-  padding: var(--half-gap);
+#ai-status {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0 6px;
+  color: var(--muted-text);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+#ai-status[data-state="busy"]::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border: 2px solid color-mix(in srgb, var(--link-accent) 30%, transparent);
+  border-top-color: var(--link-accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+#ai-status[data-state="done"] {
+  color: var(--browser-theme-text-color);
+}
+
+#ai-status[data-state="error"] {
+  color: color-mix(in srgb, #d14d68 75%, var(--browser-theme-text-color));
+}
+
+#ai-status a,
+.ai-text-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--link-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 
-#ai-buttons button:hover {
-  opacity: 0.8;
+.ai-text-button:hover {
+  opacity: 1;
 }
 
-#aiLogDialog {
-  width: 520px;
-  max-width: 95vw;
-  max-height: 80vh;
-  overflow-y: auto;
-  padding: 16px;
-  border-radius: 10px;
+#ai-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#ai-answer.hidden {
+  display: none;
+}
+
+.ai-answer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#ai-answer-label {
+  flex: 1;
+  color: var(--muted-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#ai-answer-text {
+  max-height: 9rem;
+  overflow: auto;
+  padding: 10px 12px;
   border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The AI logs and history, laid out as the New note dialog. */
+.ai-dialog {
+  width: 560px;
+  max-width: calc(100vw - 2rem);
+  max-height: min(80vh, 680px);
+  margin: auto;
+  padding: 0 1.25rem 1.25rem;
+  overflow-y: auto;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
   background: var(--dialog-bg);
   color: var(--browser-theme-text-color);
-  white-space: nowrap;
 }
 
-#aiLogDialog::backdrop {
-  background: rgba(0, 0, 0, 0.7);
+.ai-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
 }
 
-.ai-history-dialog {
-  width: 520px;
-  max-width: 95vw;
-  max-height: 80vh;
-  overflow-y: auto;
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--panel-border);
+.ai-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0 0.75rem;
   background: var(--dialog-bg);
+}
+
+.ai-dialog-head h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.ai-dialog-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-text);
+  cursor: pointer;
+}
+
+.ai-dialog-close::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: url("./assets/svg/x-lg.svg") center / contain no-repeat;
+  mask: url("./assets/svg/x-lg.svg") center / contain no-repeat;
+}
+
+.ai-dialog-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--browser-theme-text-color) 8%, transparent);
   color: var(--browser-theme-text-color);
 }
 
-.ai-history-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.7);
+.ai-dialog-close:focus-visible,
+.ai-history-item:focus-visible {
+  outline: 2px solid var(--link-accent);
+  outline-offset: 2px;
 }
 
-#aiLogs {
-  margin-bottom: var(--gap);
+.ai-dialog-empty {
+  color: var(--muted-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.ai-dialog-empty a {
+  color: var(--link-accent);
+}
+
+#aiLogs:empty::before {
+  content: "No logs yet.";
+  color: var(--muted-text);
+  font-size: 0.9rem;
 }
 
 #aiLogs dt {
-  font-weight: bold;
-  color: var(--browser-theme-primary-highlight);
-  margin-top: var(--gap);
+  margin-top: 0.85rem;
+  color: var(--muted-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#aiLogs dt:first-child {
+  margin-top: 0;
 }
 
 #aiLogs dd {
+  max-height: 16rem;
+  margin-top: 4px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--dialog-elevated-bg);
+  font-size: 0.86rem;
+  line-height: 1.45;
   white-space: pre-wrap;
-  margin-left: var(--gap);
-  margin-bottom: var(--half-gap);
-  padding: var(--half-gap);
-  border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
-#closeAiLog {
-  position: sticky;
-  bottom: 0;
-  width: 100%;
-  white-space: nowrap;
+.ai-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-history-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 8px 10px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
   cursor: pointer;
-  font-size: 1rem;
-  border: 0;
-  border-radius: 6px;
-  padding: 0.55rem 0.9rem;
-  background: var(--link-accent);
-  color: var(--btn-on-primary);
 }
 
-#closeAiLog:hover {
-  opacity: 0.8;
+.ai-history-item:hover {
+  background: color-mix(in srgb, var(--browser-theme-text-color) 6%, transparent);
+}
+
+.ai-history-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-history-prompt {
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-history-time {
+  margin-top: 3px;
+  color: var(--muted-text);
+  font-size: 0.78rem;
+}
+
+.ai-history-item .history-del-btn::before {
+  width: 14px;
+  height: 14px;
+  -webkit-mask-image: url("./assets/svg/trash.svg");
+  mask-image: url("./assets/svg/trash.svg");
+}
+
+.ai-history-item .history-del-btn:hover {
+  background: color-mix(in srgb, #d14d68 16%, transparent);
+  color: color-mix(in srgb, #d14d68 80%, var(--browser-theme-text-color));
+}
+
+/* The run going now, on top of History. */
+.ai-history-item.running {
+  border-color: color-mix(in srgb, var(--link-accent) 55%, var(--panel-border));
+}
+
+.ai-history-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link-accent) 16%, transparent);
+  color: var(--link-accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.ai-text-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* An item of History opened: read it, copy it, or put it in. */
+.ai-history-list[hidden],
+.ai-history-view[hidden] {
+  display: none;
+}
+
+.ai-history-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-history-back {
+  align-self: flex-start;
+  font-size: 0.86rem;
+}
+
+.ai-history-back::before {
+  content: "\2039  ";
+}
+
+.ai-history-when,
+.ai-history-hint {
+  color: var(--muted-text);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.ai-history-view h3 {
+  margin-top: 6px;
+  color: var(--muted-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ai-history-view-prompt,
+.ai-history-view-text {
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--dialog-elevated-bg);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-history-view-prompt {
+  max-height: 6rem;
+}
+
+.ai-history-view-text {
+  max-height: 18rem;
+}
+
+.ai-history-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* A narrow window, a split view among them: each side of the bar takes a
+   line and its field the room left on it. */
+@media (max-width: 640px) {
+  .publish-controls,
+  #fetchContainer {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  #titleInput,
+  #fetchCidInput {
+    flex: 1 1 8rem;
+    width: auto;
+    max-width: none;
+  }
 }
 
 textarea {
@@ -1895,24 +2782,50 @@ textarea {
 }
 
 @media screen and (max-width: 768px) {
-  #editor-panel {
+  #editor-panel,
+  #editor-panel[data-view="split"] {
     grid-template-columns: 1fr;
     /* Stacked panes keep their own height and the window scrolls, as before. */
     grid-template-rows: none;
+    column-gap: var(--gap);
+  }
+  /* Split stacks the editor over the preview: no bar to drag. */
+  #editor-panel > #split-divider {
+    display: none;
   }
   #editor-page {
     min-height: auto;
   }
-  #dweb-container,
-  #dweb-container > * {
-    flex-direction: column;
-    align-items: flex-start;
+  /* The outline is a drawer over the note, opened by its button. */
+  #editor-body > #outline-panel {
+    display: none;
   }
-  #aiLogDialog {
-    min-width: 90vw;
+  #editor-body.outline-drawer > #outline-panel {
+    display: flex;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1100;
+    width: min(18rem, 85vw);
+    border-radius: 0 10px 10px 0;
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
   }
-  #ai-buttons {
-    flex-direction: column;
+  /* The key and address take a line, the buttons the next ones. */
+  .room-identity {
+    flex-basis: 100%;
+  }
+}
+
+/* A phone: the outline button shows its icon alone. */
+@media (max-width: 480px) {
+  .view-button .view-button-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -1953,8 +2866,10 @@ textarea {
   color: var(--browser-theme-text-color, #ffffff);
 }
 
+/* A paper's pages are drawn in a shadow root with their own styles
+   (paper-pages.js), the ones Export PDF prints them with. Only the grey
+   around them is the preview's. */
 #markdownPreview.markdown-preview--ieee {
-  --ieee-fit-scale: 1;
   background: #f3f4f6;
   padding: 6px;
   overflow-x: hidden;
@@ -1963,301 +2878,9 @@ textarea {
   touch-action: pan-y;
 }
 
-#markdownPreview.markdown-preview--ieee .ieee-paper-layout {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 1.5rem 1.65rem 1.7rem;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.08);
-  font-family: "Times New Roman", Times, serif;
-  font-size: 0.92rem;
-  line-height: 1.15;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-page-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page {
-  width: 210mm;
-  height: 297mm;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.08);
-  overflow: hidden;
-  transform-origin: top center;
-  transform: scale(var(--ieee-fit-scale));
-  will-change: transform;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  padding: 0.75in 0.625in 1in;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  font-family: "Times New Roman", Times, serif;
-  font-size: 0.92rem;
-  line-height: 1.15;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner,
-#markdownPreview.markdown-preview--ieee .ieee-preview-page-inner * {
-  font-family: "Times New Roman", Times, serif;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-frontmatter {
-  text-align: center;
-  margin: 0 0 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-title {
-  text-align: center;
-  line-height: 1.15;
-  margin: 0 0 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors {
-  max-width: 46rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: 0.8rem 1.2rem;
-  align-items: start;
-  justify-content: center;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--1 {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 14rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 28rem;
-  margin: 0 auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-grid.ieee-authors-grid--4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-author-col {
-  min-width: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-author-col p {
-  margin: 0 0 0.2rem;
-  text-align: center;
-  text-indent: 0;
-  line-height: 1.24;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-authors-note {
-  margin-top: 0.2rem;
-  text-align: center;
-  line-height: 1.24;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns {
-  column-count: 2;
-  column-gap: 1.35rem;
-  border-top: 1px solid #000000;
-  padding-top: 0.55rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-columns {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  column-fill: auto;
-  -webkit-column-fill: auto;
-  border-top: none;
-  padding-top: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-preview-page:first-child .ieee-preview-columns {
-  border-top: 1px solid #000000;
-  padding-top: 0.55rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > * {
-  break-inside: auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(figure, table, pre, blockquote) {
-  break-inside: avoid;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(h1, h2, h3, h4, h5, h6):first-child {
-  -webkit-column-span: all;
-  column-span: all;
-  text-align: center;
-  line-height: 1.15;
-  margin: 0 0 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns > :is(h2, h3, h4, h5, h6) {
-  text-align: center;
-  margin: 0.7rem 0 0.2rem;
-}
-
-/* The links a paper cites come in a block of their own, so its heading
-   missed the rule above and showed larger than every other. */
-#markdownPreview.markdown-preview--ieee .ieee-columns > div > h2:first-child {
-  font-size: 1.17em;
-  text-align: center;
-  margin: 0.7rem 0 0.2rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-abstract-block {
-  break-inside: avoid;
-  margin-bottom: 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-abstract-heading {
-  text-align: center;
-  margin-bottom: 0.15rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns p {
-  text-align: justify;
-  text-indent: 0;
-  margin: 0 0 0.3rem;
-}
-
-#markdownPreview.markdown-preview--ieee a {
-  color: #111111;
-  text-decoration: none;
-}
-
-#markdownPreview.markdown-preview--ieee a:hover {
-  color: #111111;
-  text-decoration: underline;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns ul,
-#markdownPreview.markdown-preview--ieee .ieee-columns ol,
-#markdownPreview.markdown-preview--ieee .ieee-columns pre,
-#markdownPreview.markdown-preview--ieee .ieee-columns table,
-#markdownPreview.markdown-preview--ieee .ieee-columns blockquote {
-  text-indent: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns ul,
-#markdownPreview.markdown-preview--ieee .ieee-columns ol {
-  margin: 0 0 0.3rem 0.9rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns table {
-  width: calc(100% - 2px);
-  border-collapse: collapse;
-  font-size: 0.82rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns th,
-#markdownPreview.markdown-preview--ieee .ieee-columns td {
-  border: 1px solid #9ca3af;
-  padding: 3px 5px;
-  text-align: left;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-columns th {
-  background: #f5f5f5;
-}
-
-#markdownPreview.markdown-preview--ieee img {
-  max-width: 90%;
-  height: auto;
-  display: block;
-  margin: 0.3rem auto;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-figure-caption {
-  font-size: 0.78rem;
-  text-align: center;
-  margin-top: 0.15rem;
-  margin-bottom: 0.4rem;
-}
-
-#markdownPreview.markdown-preview--ieee pre {
-  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  background: none;
-  color: inherit;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  overflow: hidden;
-  font-size: 0.78rem;
-}
-
-#markdownPreview.markdown-preview--ieee code {
-  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  background: none;
-  color: inherit;
-  font-size: 0.78rem;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-reference-list {
-  list-style: none;
-  padding-left: 0;
-  margin-left: 0;
-}
-
-#markdownPreview.markdown-preview--ieee .ieee-reference-list li {
-  text-indent: -1.1rem;
-  padding-left: 1.1rem;
-  margin-bottom: 0.2rem;
-}
-
 .katex * {
   font-family: inherit;
   color: inherit;
-}
-
-#markdownPreview .katex { font-size: 1.05em; line-height: 1.4; }
-#markdownPreview p.katex-block {
-  text-align: center;
-  margin: 1.2em 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-#markdownPreview p.katex-block .katex-display { margin: 0; }
-#markdownPreview .katex-error {
-  color: #c0392b;
-  background: rgba(192,57,43,0.08);
-  border: 1px solid rgba(192,57,43,0.25);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-family: monospace;
-  font-size: 0.9em;
-}
-
-#markdownPreview.markdown-preview--ieee p.katex-block {
-  overflow: hidden;
-  max-width: 100%;
-  break-inside: avoid;
-}
-
-#markdownPreview.markdown-preview--ieee p.katex-block .katex {
-  font-size: 0.8em;
 }
 
 #slidesPreview .katex { font-size: 1.1em; }

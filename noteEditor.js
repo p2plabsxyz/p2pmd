@@ -1,4 +1,6 @@
 import { markdownInput, markdownPreview, slidesPreview, viewSlidesButton, fullPreviewButton, loadingSpinner, backdrop } from "./common.js";
+import { PAPER_PAGES_CSS, layOutPaperPages } from "./paper-pages.js";
+import { NOTE_CSS } from "./note-styles.js";
 
 let md = null;
 let renderTimer = null;
@@ -7,24 +9,21 @@ let ieeeResizeBound = false;
 const IEEE_PREVIEW_SMALL_SCREEN_MAX = 1450;
 const IEEE_PREVIEW_SMALL_SCALE = 0.85;
 const IEEE_PREVIEW_LARGE_SCALE = 1;
-const IEEE_PREVIEW_MIN_SCALE = 0.55;
+// Small enough that a whole page always fits the preview: cut off at its
+// sides, a page did not look like the PDF.
+const IEEE_PREVIEW_MIN_SCALE = 0.25;
 const IEEE_PREVIEW_SCALE_SAFETY = 0.985;
 const IEEE_PREVIEW_VISUAL_GAP_PX = 10;
 
 const RENDER_DEBOUNCE_MS = 120;
 const RENDER_DEBOUNCE_SLOW_MS = 300;
 const RENDER_SLOW_THRESHOLD_MS = 60;
-// Repagination measures every block, so it waits for a typing pause and then
-// runs in short slices instead of blocking the editor.
+// Laying out pages measures every block, so it waits for a typing pause and
+// then runs in short slices (paper-pages.js) instead of blocking the editor.
 const IEEE_REPAGINATE_IDLE_MS = 220;
 const IEEE_REPAGINATE_FAST_LIMIT_MS = 40;
-const IEEE_PAGINATE_SLICE_MS = 10;
-// Wrapper that keeps staged pages in the document but out of sight. The height
-// cap belongs here, not on the stack: the stack is a column flex box, and
-// capping it would squash the very pages being measured.
+// Keeps pages being laid out in the document but out of sight.
 const IEEE_STAGING_STYLE = "height:0;overflow:hidden;visibility:hidden;pointer-events:none;";
-// Backstop, so a block that somehow never fits can't spin forever.
-const IEEE_MAX_PAGES = 2000;
 const SLIDE_MARKER_RE = /^---$|^<!-- slide -->$/m;
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 
@@ -35,15 +34,23 @@ function scheduleIeeeRepaginationFromResize() {
   ieeeResizeRenderTimer = setTimeout(() => {
     if (!markdownPreview.classList.contains("markdown-preview--ieee")) return;
     if (!(window.latexModeEnabled && window.ieeeModeEnabled)) return;
-    repaginateIeeePreview(markdownInput.value || "");
+    // The pages are the same at any width: they are only shown smaller or
+    // larger. New ones are laid out only when the ones on show are not of
+    // the note as it is, say after typing in the Edit view, where the
+    // preview is hidden and nothing is laid out.
+    const markdown = markdownInput.value || "";
+    if (shownPaperStack() && shownPagesSource === markdown) applyIeeePreviewViewportFit();
+    else repaginateIeeePreview(markdown);
   }, 120);
 }
 
 function applyIeeePreviewViewportFit() {
   const preview = markdownPreview;
   if (!preview.classList.contains("markdown-preview--ieee")) return;
+  const stack = shownPaperStack();
+  if (!stack) return;
 
-  const pages = Array.from(preview.querySelectorAll(".ieee-preview-page"));
+  const pages = Array.from(stack.querySelectorAll(":scope > .ieee-preview-page"));
   if (pages.length === 0) return;
 
   const isSmallScreen = window.innerWidth <= IEEE_PREVIEW_SMALL_SCREEN_MAX;
@@ -57,7 +64,8 @@ function applyIeeePreviewViewportFit() {
   const naturalPageHeight = pages[0].offsetHeight || 1123;
   const fitCap = (availableWidth / naturalPageWidth) * IEEE_PREVIEW_SCALE_SAFETY;
   const fitScale = Math.max(IEEE_PREVIEW_MIN_SCALE, Math.min(targetScale, fitCap, 1));
-  preview.style.setProperty("--ieee-fit-scale", fitScale.toFixed(4));
+  // On the pages only: pages being laid out out of sight stay at full size.
+  stack.style.setProperty("--ieee-fit-scale", fitScale.toFixed(4));
 
   const adjustedMarginBottom = (fitScale - 1) * naturalPageHeight + IEEE_PREVIEW_VISUAL_GAP_PX;
   pages.forEach((page, index) => {
@@ -67,7 +75,18 @@ function applyIeeePreviewViewportFit() {
   preview.scrollLeft = 0;
 }
 
+// The note's own look, the same one its export and publish have.
+function addNoteStyles() {
+  if (document.getElementById("p2pmd-note-styles")) return;
+  const style = document.createElement("style");
+  style.id = "p2pmd-note-styles";
+  style.textContent = NOTE_CSS;
+  document.head.appendChild(style);
+  markdownPreview.classList.add("p2pmd-note");
+}
+
 export function initMarkdown() {
+  addNoteStyles();
   try {
     md = window.markdownit({
       html: false,
@@ -391,10 +410,10 @@ function offsetTopInMirror(offset) {
 /* Which source line the editor has scrolled to, plus how far into it. The
    fraction is what carries wrapping: a line that wraps over many visual rows
    is tall, and scrolling through those rows walks the fraction from 0 to 1. */
-function editorTopLine(text, lineHeight) {
+function editorTopLine(text, lineHeight, below = 0) {
   const starts = syncLineStartsFor(text);
   const firstTop = offsetTopInMirror(0);
-  const target = markdownInput.scrollTop;
+  const target = markdownInput.scrollTop + below;
   const topOf = (line) => offsetTopInMirror(starts[line]) - firstTop;
 
   let low = 0;
@@ -417,6 +436,40 @@ function editorTopLine(text, lineHeight) {
   return { line: low, fraction };
 }
 
+/* For the outline (layout.js): the line being read at the top of the editor
+   (the one most of the top row shows), and how far down the editor a place
+   in the text is. Null while the editor is hidden. */
+export function editorTopLineNumber() {
+  if (!markdownInput.clientWidth) return null;
+  const text = markdownInput.value || "";
+  try {
+    const lineHeight = prepareSyncMirror(text);
+    return editorTopLine(text, lineHeight, lineHeight * 0.6).line;
+  } catch {
+    return null;
+  }
+}
+
+export function editorOffsetTop(offset) {
+  if (!markdownInput.clientWidth) return null;
+  const text = markdownInput.value || "";
+  try {
+    prepareSyncMirror(text);
+    const at = Math.max(0, Math.min(offset, text.length));
+    return offsetTopInMirror(at) - offsetTopInMirror(0);
+  } catch {
+    return null;
+  }
+}
+
+/* The preview's first element for the block that starts at a line, while the
+   preview is plain blocks (not pages or slides). */
+export function previewNodeForLine(line) {
+  if (!previewDomMatchesBlocks()) return null;
+  const block = previewBlocks.find((b) => b.startLine === line);
+  return block?.nodes.find((n) => n.nodeType === Node.ELEMENT_NODE) || null;
+}
+
 function blockEdgeInPreview(block, previewTop, edge) {
   const nodes = block.nodes.filter((n) => n.nodeType === Node.ELEMENT_NODE);
   const node = edge === "bottom" ? nodes[nodes.length - 1] : nodes[0];
@@ -425,11 +478,25 @@ function blockEdgeInPreview(block, previewTop, edge) {
   return (edge === "bottom" ? rect.bottom : rect.top) - previewTop + markdownPreview.scrollTop;
 }
 
+/* Where the app itself last put the preview: following the editor, or
+   keeping its place while pages are swapped. The outline (layout.js) takes a
+   scroll anywhere else as the person's, and follows the preview from then. */
+let previewTopSetByApp = null;
+
+function setPreviewTop(top) {
+  markdownPreview.scrollTop = top;
+  previewTopSetByApp = markdownPreview.scrollTop;
+}
+
+export function previewMovedByApp() {
+  return previewTopSetByApp !== null && Math.abs(markdownPreview.scrollTop - previewTopSetByApp) < 1;
+}
+
 function syncPreviewProportionally() {
   const editorRange = markdownInput.scrollHeight - markdownInput.clientHeight;
   const previewRange = markdownPreview.scrollHeight - markdownPreview.clientHeight;
   if (editorRange <= 0 || previewRange <= 0) return;
-  markdownPreview.scrollTop = (markdownInput.scrollTop / editorRange) * previewRange;
+  setPreviewTop((markdownInput.scrollTop / editorRange) * previewRange);
 }
 
 function syncPreviewToEditor() {
@@ -477,7 +544,7 @@ function syncPreviewToEditor() {
     return;
   }
   const max = markdownPreview.scrollHeight - markdownPreview.clientHeight;
-  markdownPreview.scrollTop = Math.min(max, Math.max(0, target));
+  setPreviewTop(Math.min(max, Math.max(0, target)));
 }
 
 function isHeadingNode(node) {
@@ -756,146 +823,24 @@ function buildIeeeLayoutHtml(renderedHtml, markdown) {
   return layout.outerHTML;
 }
 
-function shouldKeepPreviewNode(node) {
-  if (node.nodeType === Node.ELEMENT_NODE) return true;
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent.trim().length > 0;
-  return false;
-}
-
-function createIeeePreviewPage(frontmatterNode = null) {
-  const page = document.createElement("section");
-  page.className = "ieee-preview-page";
-
-  const inner = document.createElement("div");
-  inner.className = "ieee-preview-page-inner";
-  page.appendChild(inner);
-
-  if (frontmatterNode) {
-    inner.appendChild(frontmatterNode);
-  }
-
-  const columns = document.createElement("section");
-  columns.className = "ieee-columns ieee-preview-columns";
-  inner.appendChild(columns);
-
-  return { page, inner, columns };
-}
-
-function cloneAttributes(fromEl, toEl) {
-  Array.from(fromEl.attributes).forEach((attr) => {
-    toEl.setAttribute(attr.name, attr.value);
-  });
-}
-
-function splitParagraphNodeToFit(pageInnerEl, columnsEl, paragraphNode) {
-  if (!paragraphNode || paragraphNode.nodeType !== Node.ELEMENT_NODE || paragraphNode.tagName !== "P") {
-    return null;
-  }
-
-  const text = (paragraphNode.textContent || "").trim();
-  if (!text) return null;
-
-  const words = text.split(/\s+/).filter(Boolean);
-  if (words.length < 2) return null;
-
-  let low = 1;
-  let high = words.length - 1;
-  let best = 0;
-
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const probe = document.createElement("p");
-    cloneAttributes(paragraphNode, probe);
-    probe.textContent = words.slice(0, mid).join(" ");
-
-    columnsEl.appendChild(probe);
-    const fits = !hasPageOverflow(pageInnerEl, columnsEl, probe);
-    columnsEl.removeChild(probe);
-
-    if (fits) {
-      best = mid;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  if (best <= 0 || best >= words.length) return null;
-
-  const fitNode = document.createElement("p");
-  cloneAttributes(paragraphNode, fitNode);
-  fitNode.textContent = words.slice(0, best).join(" ");
-
-  const remainingNode = document.createElement("p");
-  cloneAttributes(paragraphNode, remainingNode);
-  remainingNode.textContent = words.slice(best).join(" ");
-
-  return { fitNode, remainingNode };
-}
-
-function hasPageOverflow(pageInnerEl, columnsEl, appendedNode) {
-  const colsRect = columnsEl.getBoundingClientRect();
-
-  const tailProbe = document.createElement("span");
-  tailProbe.style.display = "inline-block";
-  tailProbe.style.width = "0";
-  tailProbe.style.height = "0";
-  tailProbe.style.margin = "0";
-  tailProbe.style.padding = "0";
-  tailProbe.style.border = "0";
-  tailProbe.style.lineHeight = "0";
-  tailProbe.style.fontSize = "0";
-  tailProbe.textContent = "\u200b";
-  columnsEl.appendChild(tailProbe);
-
-  // All reads happen before the probe is removed, so this costs one layout
-  // per call instead of two.
-  const probeRect = tailProbe.getBoundingClientRect();
-  const overflowByInnerHeight = pageInnerEl.scrollHeight - pageInnerEl.clientHeight > 1;
-  const overflowByColumnHeight = columnsEl.scrollHeight - columnsEl.clientHeight > 1;
-  const overflowByColumns = columnsEl.scrollWidth - columnsEl.clientWidth > 1;
-
-  let overflowByGeometry = false;
-  if (appendedNode?.nodeType === Node.ELEMENT_NODE) {
-    const rects = Array.from(appendedNode.getClientRects());
-    if (rects.length > 0) {
-      const maxBottom = Math.max(...rects.map((rect) => rect.bottom));
-      const maxRight = Math.max(...rects.map((rect) => rect.right));
-      overflowByGeometry = maxBottom > colsRect.bottom + 0.5 || maxRight > colsRect.right + 0.5;
-    }
-  }
-
-  const overflowByProbe = probeRect.bottom > colsRect.bottom + 0.5 || probeRect.right > colsRect.right + 0.5;
-  tailProbe.remove();
-
-  return overflowByProbe || overflowByInnerHeight || overflowByColumnHeight || overflowByColumns || overflowByGeometry;
-}
-
-/* IEEE pagination.
+/* A paper's pages (paper-pages.js), the same ones Export PDF prints.
  *
- * Placing a block needs a layout read, so a long paper is expensive no matter
- * what. Run it in short slices that yield in between, and give every run a
- * token so a newer edit or resize drops the old one instead of queueing. */
+ * They are drawn in a shadow root with only their own styles and KaTeX's, so
+ * nothing of the editor's styles reaches them, as nothing does in the PDF.
+ * Placing a block needs a layout read, so a long paper is expensive no
+ * matter what: the layout runs in short slices that yield in between, and
+ * every run has a token so a newer edit drops the old one. */
+const PAPER_HOST_CLASS = "ieee-paper-host";
+const KATEX_CSS_URL = new URL("./lib/katex.min.css", import.meta.url);
 let ieeeRunToken = 0;
 let ieeeRepaginateTimer = null;
 let ieeeHtmlCacheSource = null;
 let ieeeHtmlCacheValue = "";
 let ieeeFontsWatched = false;
 let lastPaginateDurationMs = 0;
-
-/* Gives the event loop back between slices so typing stays responsive. Not
-   rAF: frame callbacks stop in a hidden window, which would strand a
-   half-paginated preview until it came back. */
-function yieldToEventLoop() {
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      resolve();
-    };
-    channel.port2.postMessage(0);
-  });
-}
+// The note the pages on show were laid out from, for Export PDF.
+let shownPagesSource = null;
+let paperSheets = null;
 
 function getIeeeLayoutHtml(markdown) {
   const source = markdown || "";
@@ -906,136 +851,185 @@ function getIeeeLayoutHtml(markdown) {
   return html;
 }
 
-async function paginateIeeePreview(runToken, layout, stack) {
-  if (!layout) return false;
-
-  const frontmatter = layout.querySelector(":scope > .ieee-frontmatter");
-  const columns = layout.querySelector(":scope > .ieee-columns");
-  if (!columns) return false;
-
-  const blocks = Array.from(columns.childNodes).filter(shouldKeepPreviewNode);
-
-  const first = createIeeePreviewPage(frontmatter ? frontmatter.cloneNode(true) : null);
-  stack.appendChild(first.page);
-
-  let currentInner = first.inner;
-  let currentColumns = first.columns;
-  let sliceStart = performance.now();
-
-  for (const block of blocks) {
-    if (runToken !== ieeeRunToken) return false;
-
-    let nodeToPlace = block.cloneNode(true);
-    while (nodeToPlace) {
-      // One long paragraph can span many pages, and each break costs a binary
-      // search over its words - so check the budget here, not just per block.
-      if (performance.now() - sliceStart > IEEE_PAGINATE_SLICE_MS) {
-        await yieldToEventLoop();
-        if (runToken !== ieeeRunToken) return false;
-        sliceStart = performance.now();
-      }
-
-      currentColumns.appendChild(nodeToPlace);
-      if (!hasPageOverflow(currentInner, currentColumns, nodeToPlace)) {
-        nodeToPlace = null;
-        break;
-      }
-
-      currentColumns.removeChild(nodeToPlace);
-
-      const split = splitParagraphNodeToFit(currentInner, currentColumns, nodeToPlace);
-      if (split) {
-        currentColumns.appendChild(split.fitNode);
-        nodeToPlace = split.remainingNode;
-      }
-
-      if (!split && currentColumns.childNodes.length === 0) {
-        currentColumns.appendChild(nodeToPlace);
-        nodeToPlace = null;
-        break;
-      }
-
-      if (stack.childElementCount >= IEEE_MAX_PAGES) return false;
-
-      const nextPage = createIeeePreviewPage();
-      stack.appendChild(nextPage.page);
-      currentInner = nextPage.inner;
-      currentColumns = nextPage.columns;
-    }
-
-    if (performance.now() - sliceStart > IEEE_PAGINATE_SLICE_MS) {
-      await yieldToEventLoop();
-      if (runToken !== ieeeRunToken) return false;
-      sliceStart = performance.now();
-    }
-  }
-
-  return true;
+// KaTeX's rules and the pages' own, made once and shared by every shadow
+// root that shows pages.
+async function getPaperSheets() {
+  if (paperSheets) return paperSheets;
+  const pages = new CSSStyleSheet();
+  pages.replaceSync(PAPER_PAGES_CSS);
+  const katex = new CSSStyleSheet();
+  try {
+    const response = await fetch(KATEX_CSS_URL);
+    // Its fonts come from the page's own copy: a shadow root takes no fonts.
+    if (response.ok) katex.replaceSync((await response.text()).replace(/@font-face\s*\{[^}]*\}/g, ""));
+  } catch {}
+  paperSheets = [katex, pages];
+  return paperSheets;
 }
 
-/* Rebuilds the page stack and swaps it in once it is ready. The new pages are
-   measured in the document but out of sight, so what is on screen stays put -
-   otherwise every edit flashes the unpaginated layout and bounces the reader
-   back to page one. */
+async function makePaperHost() {
+  const host = document.createElement("div");
+  host.className = PAPER_HOST_CLASS;
+  const root = host.attachShadow({ mode: "open" });
+  root.adoptedStyleSheets = await getPaperSheets();
+  return host;
+}
+
+function paperHost() {
+  return markdownPreview.querySelector(`:scope > .${PAPER_HOST_CLASS}`);
+}
+
+// The pages on show: the stack at the top of the shadow root. Pages being
+// laid out sit lower down, in a box of their own. (":scope" means nothing in
+// a shadow root, so its children are looked through.)
+function shownPaperStack() {
+  const root = paperHost()?.shadowRoot;
+  return root ? Array.from(root.children).find((el) => el.classList.contains("ieee-page-stack")) || null : null;
+}
+
+/* Where the preview's headings are, for the outline (layout.js): a paper's
+   are on its pages, in their shadow root. */
+export function previewHeadingRoot() {
+  return markdownPreview.classList.contains("markdown-preview--ieee")
+    ? paperHost()?.shadowRoot || markdownPreview
+    : markdownPreview;
+}
+
+// The height cap belongs on this box, not on the stack: capping a column flex
+// box would squash the very pages being measured.
+function makeStaging() {
+  const staging = document.createElement("div");
+  staging.style.cssText = IEEE_STAGING_STYLE;
+  return staging;
+}
+
+function newPaperLayout(markdown) {
+  const host = document.createElement("div");
+  host.innerHTML = getIeeeLayoutHtml(markdown);
+  return host.querySelector(".ieee-paper-layout");
+}
+
+function newPaperStack() {
+  const stack = document.createElement("div");
+  stack.className = "ieee-page-stack";
+  return stack;
+}
+
+/* Lays the pages out out of sight and swaps them in once they are ready, so
+   what is on screen stays put: otherwise every edit flashes and bounces the
+   reader back to page one. */
 async function repaginateIeeePreview(markdown) {
   if (!md) return;
   if (!markdownPreview.classList.contains("markdown-preview--ieee")) return;
+  // Hidden in the Edit view: there is nothing to show pages in. Showing it
+  // again resizes the window (layout.js), which brings the pages back.
+  if (!markdownPreview.clientWidth) return;
 
   const runToken = ++ieeeRunToken;
-
-  // Only cloned from, so it can stay detached.
-  const host = document.createElement("div");
-  host.innerHTML = getIeeeLayoutHtml(markdown);
-  const layout = host.querySelector(".ieee-paper-layout");
+  const isCurrent = () => runToken === ieeeRunToken;
+  const layout = newPaperLayout(markdown);
   if (!layout) return;
 
-  const stack = document.createElement("div");
-  stack.className = "ieee-page-stack";
-
-  // Pages already showing: measure the new ones out of sight. Empty preview:
-  // build them in place so something appears right away.
-  let staging = null;
-  if (markdownPreview.querySelector(".ieee-page-stack")) {
-    staging = document.createElement("div");
-    staging.style.cssText = IEEE_STAGING_STYLE;
-    staging.appendChild(stack);
-    markdownPreview.appendChild(staging);
-  } else {
-    markdownPreview.appendChild(stack);
+  let host = paperHost();
+  if (!host) {
+    host = await makePaperHost();
+    if (!isCurrent()) return;
+    markdownPreview.replaceChildren(host);
   }
+  const root = host.shadowRoot;
+  const staging = makeStaging();
+  const stack = newPaperStack();
+  staging.appendChild(stack);
+  root.appendChild(staging);
 
   const startedAt = performance.now();
   let completed = false;
   try {
-    completed = await paginateIeeePreview(runToken, layout, stack);
+    completed = await layOutPaperPages(layout, stack, staging, isCurrent);
   } finally {
     lastPaginateDurationMs = performance.now() - startedAt;
-    if (!completed || runToken !== ieeeRunToken) (staging || stack).remove();
+    staging.remove();
   }
-  if (!completed || runToken !== ieeeRunToken) return;
+  if (!completed || !isCurrent() || paperHost() !== host) return;
 
-  // Swapping children resets scroll. Restore before paint, and again after the
-  // fit scale changes the page heights.
+  // Swapping the pages resets the scroll. Put it back before the paint, and
+  // again once the pages are scaled to the preview.
   const scrollTop = markdownPreview.scrollTop;
-  markdownPreview.replaceChildren(stack);
-  markdownPreview.scrollTop = scrollTop;
+  shownPaperStack()?.remove();
+  root.appendChild(stack);
+  shownPagesSource = markdown;
+  applyIeeePreviewViewportFit();
+  setPreviewTop(scrollTop);
   previewNeedsFullRender = true;
+  // The headings are on the pages only now, well after "p2pmd:rendered".
+  document.dispatchEvent(new CustomEvent("p2pmd:pages"));
+  layOutAgainWhenPicturesArrive(stack, markdown);
 
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (runToken !== ieeeRunToken) return;
+    if (!isCurrent()) return;
     applyIeeePreviewViewportFit();
-    markdownPreview.scrollTop = scrollTop;
+    setPreviewTop(scrollTop);
   }));
+}
+
+/* A picture still on its way over the network when the pages were laid out
+   had no size then: once it comes, the pages are laid out again with it, as
+   the PDF will have it. */
+function layOutAgainWhenPicturesArrive(stack, markdown) {
+  const late = Array.from(stack.querySelectorAll("img:not([width])")).filter((image) => !image.complete);
+  if (!late.length) return;
+  let timer = null;
+  const again = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (shownPaperStack() === stack && shownPagesSource === markdown && (markdownInput.value || "") === markdown) {
+        repaginateIeeePreview(markdown);
+      }
+    }, 300);
+  };
+  for (const image of late) image.addEventListener("load", again, { once: true });
+}
+
+/* A paper's pages for Export PDF, as HTML: the ones on show when they are of
+   this very text, or else laid out now out of sight, by the same steps. Null
+   when there are too many pages. */
+export async function paperPagesHtml(markdown) {
+  const stack = shownPaperStack();
+  if (stack && shownPagesSource === markdown && stack.classList.contains("ieee-page-stack--done")) {
+    return pagesForPrint(stack);
+  }
+  const layout = newPaperLayout(markdown);
+  if (!layout) return null;
+  const host = await makePaperHost();
+  // In the document so it lays out, but never seen.
+  host.style.cssText = "position:fixed;left:-20000px;top:0;width:900px;visibility:hidden;pointer-events:none;";
+  document.body.appendChild(host);
+  try {
+    const fresh = newPaperStack();
+    const staging = document.createElement("div");
+    staging.appendChild(fresh);
+    host.shadowRoot.appendChild(staging);
+    return await layOutPaperPages(layout, fresh, staging) ? pagesForPrint(fresh) : null;
+  } finally {
+    host.remove();
+  }
+}
+
+function pagesForPrint(stack) {
+  const copy = stack.cloneNode(true);
+  // How big the preview shows them is the screen's business.
+  copy.style.removeProperty("--ieee-fit-scale");
+  for (const page of copy.querySelectorAll(":scope > .ieee-preview-page")) page.style.removeProperty("margin-bottom");
+  return copy.outerHTML;
 }
 
 function scheduleIeeeRepagination(markdown) {
   // Bump the token first so any run already in flight stops immediately.
   ieeeRunToken += 1;
   if (ieeeRepaginateTimer) clearTimeout(ieeeRepaginateTimer);
-  // Nothing on screen yet, or short enough to repaginate between keystrokes:
+  // Nothing on screen yet, or short enough to lay out between keystrokes:
   // go now. Slow papers wait for a pause in typing.
-  const delay = !markdownPreview.querySelector(".ieee-page-stack") ||
-    lastPaginateDurationMs <= IEEE_REPAGINATE_FAST_LIMIT_MS
+  const delay = !shownPaperStack() || lastPaginateDurationMs <= IEEE_REPAGINATE_FAST_LIMIT_MS
     ? 0
     : IEEE_REPAGINATE_IDLE_MS;
   ieeeRepaginateTimer = setTimeout(() => {
@@ -1044,8 +1038,8 @@ function scheduleIeeeRepagination(markdown) {
     repaginateIeeePreview(markdown);
   }, delay);
 
-  // Web fonts shift line metrics, so repaginate once they land - once, not on
-  // every render.
+  // Web fonts shift line metrics, so lay out again once they land - once,
+  // not on every render.
   if (!ieeeFontsWatched && document.fonts?.ready) {
     ieeeFontsWatched = true;
     document.fonts.ready.then(() => {
@@ -1092,8 +1086,9 @@ export function renderPreview() {
       resetIncrementalPreview();
       // Coming from normal or slide rendering: clear it, pages take over.
       // Existing pages stay until the new ones are ready.
-      if (!markdownPreview.querySelector(".ieee-page-stack")) {
+      if (!paperHost()) {
         markdownPreview.replaceChildren();
+        shownPagesSource = null;
       }
       scheduleIeeeRepagination(markdown);
     } else {
@@ -1103,6 +1098,8 @@ export function renderPreview() {
   }
 
   lastRenderDurationMs = performance.now() - startedAt;
+  // The outline (layout.js) follows the note: typing, a peer's edit, the AI.
+  document.dispatchEvent(new CustomEvent("p2pmd:rendered"));
 }
 
 export function scheduleRender() {

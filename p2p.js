@@ -51,18 +51,28 @@ import {
   roomHistorySearch,
   roomHistoryEmpty,
   roomHistoryList,
+  roomHistoryPages,
+  roomHistoryPrev,
+  roomHistoryNext,
+  roomHistoryPage,
   hostAwayNotice,
   loadingMessage,
 } from "./common.js";
-import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdown, renderDocument } from "./noteEditor.js";
+import { slideKeyFor } from "./slide-keys.js";
+import { initMarkdown, renderPreview, scheduleRender, showSpinner, renderMarkdown, renderDocument, paperPagesHtml } from "./noteEditor.js";
+import { PAPER_PAGES_CSS, PAPER_PRINT_PAGE_CSS } from "./paper-pages.js";
+import { NOTE_CSS, NOTE_PAGE_CSS, fitNoteTables } from "./note-styles.js";
 import { initToolbar, applySynchronizedLatexMode } from "./toolbar.js";
+import { SLIDES_TEMPLATE } from "./templates.js";
 import { describeP2pmdNote, p2pmdNoteTitle } from "./note-title.js";
+import { p2pmdTabTitle } from "./tab-title.js";
 import { SETUP_ICONS } from "./setup-icons.js";
 import {
   collectRecentNotes,
   filterRecentNotes,
   isPrivateNoteKey,
   RECENT_SEARCH_AFTER,
+  pageOfNotes,
   shortNoteKey,
 } from "./recent-notes.js";
 import { diffTextChange } from "./text-diff.js";
@@ -79,6 +89,7 @@ import {
 } from "./note-copies.js";
 import { canonicalNoteKey } from "./notes-transfer.js";
 import { fetchBytesWithTimeout } from "./fetch-bytes.js";
+import { pdfExportProblem } from "./pdf-export-problem.js";
 import {
   normalizePublishVisibility,
   publishDriveRequestUrl,
@@ -102,6 +113,11 @@ let privateHyperdriveUrl = null;
 let draftDriveUrl = null;
 let lastDraftPayload = null;
 let justCreatedRoom = false;
+// While Local AI writes into the note, the words show as they come but
+// the note itself is still the text it had: { text, shown }. Nothing of the
+// half-written answer is sent to peers or saved, and the person cannot type
+// into it. Anything else that changes the note ends it.
+let aiWriting = null;
 
 let ydoc = null;
 let ytext = null;
@@ -138,6 +154,11 @@ const HOST_AWAY_NOTICE_MS = 3000;
 // page waiting, then open an empty note that lost what was typed into it.
 const HOST_LOOK_MS = 15000;
 const NO_HOST_MESSAGE = "Nobody has this note open right now. Try again when its host opens it.";
+// A note this computer hosts opens from its own copy. Hosting it again waits
+// a few seconds for the network, and that wait put a spinner over a note
+// that was already here. It is read only until it is open, so nothing typed
+// meanwhile is lost.
+let noteOpening = false;
 let isRecoveringYjsState = false;
 const MAX_PENDING_UPDATE_BYTES = 2 * 1024 * 1024;
 const Y_ORIGIN_REMOTE = "remote-sse";
@@ -221,6 +242,8 @@ function diffLineAttributionMaps(beforeMap, afterMap) {
   };
 }
 
+// The page around a note that is exported or published: the note's own
+// look is NOTE_CSS, the one the preview has (note-styles.js).
 const publishCSS = `
   @font-face {
     font-family: 'FontWithASyntaxHighlighter';
@@ -237,74 +260,9 @@ const publishCSS = `
     color: #111111;
   }
   body {
-    font-family: system-ui, -apple-system, sans-serif;
-    line-height: 1.6;
     padding: 2rem;
   }
-  pre, code {
-    background: none;
-    color: inherit;
-    font-weight: normal;
-    padding: 0.15rem 0.35rem;
-    border-radius: 0;
-    font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
-  }
-  pre code {
-    display: block;
-    padding: 1rem;
-    overflow: auto;
-  }
-  blockquote {
-    border-left: 3px solid #d1d5db;
-    padding-left: 1rem;
-    color: #374151;
-  }
-  /* Nothing styled tables, so a table printed as loose words with nothing
-     between its rows and columns. */
-  table {
-    border-collapse: collapse;
-    margin: 1rem 0;
-    max-width: 100%;
-  }
-  /* Words stay whole. Breaking anywhere let a timesheet's Date and Time
-     columns shrink to a letter a line ("Da/te", "8:/00/A/M") so its Task
-     column could take the page. Each column keeps room for a short time or
-     date, and a long column wraps between its words. */
-  th,
-  td {
-    border: 1px solid #c9ccd1;
-    min-width: 7ch;
-    overflow-wrap: break-word;
-    padding: 0.4rem 0.65rem;
-    text-align: left;
-    vertical-align: top;
-  }
-  /* A link or code can be one long word. Only that breaks anywhere, so the
-     table still fits the page. */
-  th a,
-  th code,
-  td a,
-  td code {
-    overflow-wrap: anywhere;
-  }
-  /* On a screen a table too wide for it scrolls sideways; on paper it keeps
-     to the page. */
-  @media screen {
-    table {
-      display: block;
-      overflow-x: auto;
-    }
-  }
-  th {
-    background: #f2f3f5;
-    font-weight: 700;
-  }
-  thead {
-    display: table-header-group;
-  }
-  tr {
-    break-inside: avoid;
-  }
+  ${NOTE_CSS}
   footer.p2pmd-footer {
     margin-top: 2rem;
     font-size: 0.9rem;
@@ -526,10 +484,14 @@ const ieeePaperCSS = `
     margin: 0 0 0.12in;
     overflow: hidden;
   }
+  /* A paper's column is narrow. A note's room for a date in every cell made
+     a table of ten columns run over the next column, so a paper's cells
+     take only the width of their longest word. */
   body.ieee-paper th,
   body.ieee-paper td {
     border: 1px solid #9ca3af;
-    padding: 3px 6px;
+    min-width: 0;
+    padding: 2px 4px;
     text-align: left;
   }
   body.ieee-paper th {
@@ -1122,7 +1084,7 @@ async function saveDraft({ force = false } = {}) {
   if (!currentRoomKey) return;
   if (draftSaveInFlight && !force) return;
   try {
-    const payload = buildDraftPayload(markdownInput.value || "");
+    const payload = buildDraftPayload(noteText());
     const serialized = JSON.stringify(payload);
     if (!force && serialized === lastDraftPayload) {
       return;
@@ -1416,6 +1378,7 @@ function persistRoomState(state) {
 
 export function scheduleSend() {
   if (!currentRoomUrl) return;
+  if (aiHoldsNote()) return;
   if (!canEdit()) {
     // Whatever changed the text while the host is away goes back.
     const kept = ydoc && ytext ? getYTextSnapshot() : lastSentContent;
@@ -1620,55 +1583,6 @@ export function attributeLocalWholeDocument({ reset = false, broadcastPresence =
   attributeLocalLineRange(1, lineCount, { reset });
   if (broadcastPresence) {
     schedulePresenceSend(true);
-  }
-}
-
-function mergeLineAttributionsIntoRoom(value, source = "unknown") {
-  if (!value || typeof value !== "object") return;
-  let changed = false;
-  for (const [line, info] of Object.entries(value)) {
-    const lineNum = Number(line);
-    if (!Number.isFinite(lineNum) || lineNum < 1) continue;
-    if (!info || typeof info !== "object" || typeof info.color !== "string") continue;
-    const lineKey = String(Math.floor(lineNum));
-    const prevValue = _roomLineAttributions[lineKey];
-    const incomingUpdatedAt = Number.isFinite(Number(info.updatedAt)) ? Number(info.updatedAt) : 0;
-    const incomingClientId = typeof info.clientId === "string" ? info.clientId : "";
-    const prevUpdatedAt = Number.isFinite(Number(prevValue?.updatedAt)) ? Number(prevValue.updatedAt) : 0;
-    const prevClientId = typeof prevValue?.clientId === "string" ? prevValue.clientId : "";
-
-    if (
-      prevValue &&
-      compareLineAttributionCandidates(
-        { updatedAt: incomingUpdatedAt, clientId: incomingClientId },
-        { updatedAt: prevUpdatedAt, clientId: prevClientId }
-      ) < 0
-    ) {
-      continue;
-    }
-
-    const incomingName = typeof info.name === "string" ? info.name.trim() : "";
-    const colorMatchedPeer = currentPeerList.find((peer) => peer?.color === info.color && peer?.name);
-    const resolvedName = incomingName || colorMatchedPeer?.name || prevValue?.name || "";
-    const nextValue = {
-      name: resolvedName,
-      color: info.color,
-      clientId: incomingClientId || prevClientId || "",
-      updatedAt: incomingUpdatedAt || prevUpdatedAt || 0
-    };
-    if (
-      !prevValue ||
-      prevValue.name !== nextValue.name ||
-      prevValue.color !== nextValue.color ||
-      (prevValue.clientId || "") !== (nextValue.clientId || "") ||
-      Number(prevValue.updatedAt || 0) !== Number(nextValue.updatedAt || 0)
-    ) {
-      _roomLineAttributions[lineKey] = nextValue;
-      changed = true;
-    }
-  }
-  if (changed) {
-    scheduleRoomLineAttributionsPersist();
   }
 }
 
@@ -2086,7 +2000,7 @@ function destroyYjs(skipSave = false, clearLineAttributions = true) {
 
 async function postContentNow() {
   if (!currentRoomUrl) return;
-  const content = markdownInput.value;
+  const content = noteText();
   const outgoingLineAttributions = getLineAttributionsPayload();
   lastSentContent = content;
   try {
@@ -2108,15 +2022,6 @@ async function postContentNow() {
     scheduleDraftSave();
   } catch {
     updatePeers(0);
-  }
-}
-
-async function loadRoomFromHyperdrive(roomKey) {
-  try {
-    const snapshot = await loadRoomSnapshotFromHyperdrive(roomKey);
-    return snapshot.found ? snapshot.content : "";
-  } catch {
-    return "";
   }
 }
 
@@ -2181,7 +2086,7 @@ export function scheduleDraftSave() {
   if (!currentRoomKey) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const payload = markdownInput.value || "";
+    const payload = noteText();
     saveRoomDraft(currentRoomKey, payload);
     saveRoomToHyperdrive(currentRoomKey, payload);
     saveDraft();
@@ -2505,15 +2410,78 @@ function updateRoomStatus({ key, localUrl }) {
   }));
   roomStatus.classList.remove("hidden");
   setView("editor");
+  announceNote();
+}
+
+// The note open now, as its canonical key, for what keeps things per note
+// (Local AI's runs and memory). "" on the start screen.
+export function currentNoteKey() {
+  return currentRoomKey ? canonicalNoteKey(currentRoomKey) || currentRoomKey : "";
+}
+
+// Said each time the note changes, opened or left, so nothing of one note
+// stays on screen in another.
+function announceNote() {
+  document.dispatchEvent(new CustomEvent("p2pmd:note", { detail: { key: currentNoteKey() } }));
+}
+
+// The slide the caret is in, shown, as a click in the note does.
+export function showSlideAtCaret() {
+  if (!isSlideMode) return false;
+  const slideIndex = getCursorSlideIndex();
+  if (slideIndex < slidesData.length) showInlineSlide(slideIndex);
+  return true;
 }
 
 function canEdit() {
+  if (noteOpening) return false;
   return !currentRoomUrl || currentRole === "host" || (hostReachable && seededFromHost);
+}
+
+// Whether Local AI still holds the note. A note that shows anything
+// but its words was changed by something else: a peer, a fetch, Clear.
+// That is the note now, and the hold ends.
+function aiHoldsNote() {
+  if (!aiWriting) return false;
+  if (markdownInput.value === aiWriting.shown) return true;
+  aiWriting = null;
+  updateEditable();
+  return false;
+}
+
+// The note as it is to peers and drafts: what it held before Local AI
+// began, while its words are still coming.
+function noteText() {
+  return aiHoldsNote() ? aiWriting.text : markdownInput.value || "";
+}
+
+export function startAiWriting() {
+  aiWriting = { text: markdownInput.value, shown: markdownInput.value };
+  updateEditable();
+}
+
+// The answer so far, into the note. False once something else changed it.
+export function showAiText(text) {
+  if (!aiHoldsNote()) return false;
+  markdownInput.value = text;
+  aiWriting.shown = markdownInput.value;
+  return true;
+}
+
+// The note back as it was, unless something else changed it meanwhile.
+// Says which: kept is false when the note is not Local AI's to put
+// back.
+export function endAiWriting() {
+  const held = aiHoldsNote() ? aiWriting : null;
+  aiWriting = null;
+  if (held) markdownInput.value = held.text;
+  updateEditable();
+  return { kept: !!held, text: held ? held.text : markdownInput.value };
 }
 
 function updateEditable() {
   const editable = canEdit();
-  markdownInput.readOnly = !editable;
+  markdownInput.readOnly = !editable || !!aiWriting;
   editorPage?.classList.toggle("host-away", !editable);
 }
 
@@ -2899,9 +2867,14 @@ async function connectToRoom(localUrl, role = "client") {
     }
   }
 
-  if (snapshotContent !== markdownInput.value) {
-    markdownInput.value = snapshotContent;
-    renderPreview();
+  // A note shown from this computer's copy while it opened is not the room's
+  // yet: the room is given it as when the editor was empty.
+  const shown = noteOpening ? "" : markdownInput.value;
+  if (snapshotContent !== shown) {
+    if (snapshotContent !== markdownInput.value) {
+      markdownInput.value = snapshotContent;
+      renderPreview();
+    }
     if (hasRoomSnapshot && (!serverHadMeaningful || role === "host")) {
       await postContentNow();
     }
@@ -3322,6 +3295,32 @@ async function enterJoinedRoom(key, data, options, resolvedState, role) {
   scheduleDraftSave();
 }
 
+// A note this computer hosts, on screen at once from its own copy while it
+// opens, with its key, and read only. With no copy here the spinner stays.
+function showNoteWhileOpening(key) {
+  const text = loadRoomDraft(key);
+  if (!hasMeaningfulContent(text)) return;
+  noteOpening = true;
+  markdownInput.value = text;
+  renderPreview();
+  roomKeyLabel.textContent = key;
+  localUrlLabel.textContent = "Opening…";
+  localUrlLabel.removeAttribute("href");
+  roomRoleBadge?.classList.add("hidden");
+  roomStatus.classList.remove("hidden");
+  disconnectButton.disabled = true;
+  updateEditable();
+  showSpinner(false);
+  setView("editor");
+}
+
+function endNoteOpening() {
+  if (!noteOpening) return;
+  noteOpening = false;
+  disconnectButton.disabled = false;
+  updateEditable();
+}
+
 async function joinRoom(key, state = {}) {
   clearSetupError();
   showSpinner(true);
@@ -3334,6 +3333,7 @@ async function joinRoom(key, state = {}) {
   let lastError = null;
   try {
     const shouldRehost = Boolean(resolvedState.hosted || resolvedState.isHosted || resolvedState.creator);
+    if (shouldRehost) showNoteWhileOpening(key);
     // A note on more than one of this person's devices is joined before it is
     // hosted, so two of them never host it at once and drift apart. Only when
     // nobody answers does this device host its own copy, and with no copy
@@ -3416,12 +3416,13 @@ async function joinRoom(key, state = {}) {
   } finally {
     setLoadingMessage("");
     showSpinner(false);
+    endNoteOpening();
   }
 }
 
 async function disconnectRoom() {
   const disconnectKey = currentRoomKey;
-  const disconnectContent = markdownInput.value || "";
+  const disconnectContent = noteText();
 
   if (disconnectKey) {
     saveRoomDraft(disconnectKey, disconnectContent);
@@ -3493,8 +3494,15 @@ async function disconnectRoom() {
   setPrivacyChoice(true);
   hostReachable = false;
   seededFromHost = false;
+  // Its text and title are kept above. Nothing of them stays in the editor:
+  // the next note opens on an empty one, as after a reload, and its draft
+  // takes no title from this one.
+  markdownInput.value = "";
+  if (titleInput) titleInput.value = "";
+  renderPreview();
   setHostAway(false);
   updateEditable();
+  announceNote();
   setView("setup");
   await loadRecentRooms();
 }
@@ -3561,9 +3569,10 @@ async function getPrivatePublishDrive(timeoutMs = DRIVE_LOOKUP_TIMEOUT_MS) {
   return privateHyperdriveUrl;
 }
 
-async function buildPublishHtml(markdown) {
+async function buildPublishHtml(markdown, { forPdf = false } = {}) {
   const useIEEE = window.latexModeEnabled && window.ieeeModeEnabled;
-  const rendered = renderDocument(markdown || "", { ieeeLayout: useIEEE });
+  let rendered = renderDocument(markdown || "", { ieeeLayout: useIEEE });
+  if (forPdf && !useIEEE) rendered = fitNoteTables(rendered);
   const katexCSS = await loadKatexCSS();
   const footer = `<footer class="p2pmd-footer">Made by <a href="https://github.com/p2plabsxyz/p2pmd" target="_blank" rel="noopener noreferrer">p2pmd</a> and published with <a href="https://peersky.p2plabs.xyz/" target="_blank" rel="noopener noreferrer">PeerSky</a>.</footer>`;
   const bodyContent = useIEEE ? `<article class="ieee-paper-shell">${rendered}</article>` : rendered;
@@ -3575,9 +3584,9 @@ async function buildPublishHtml(markdown) {
   <title>p2pmd document</title>
   <style>${katexCSS}</style>
   <style>${publishCSS}</style>
-  ${useIEEE ? `<style>${ieeePaperCSS}</style>` : ''}
+  ${useIEEE ? `<style>${ieeePaperCSS}</style>` : `<style>${NOTE_PAGE_CSS}</style>`}
 </head>
-<body style="background:#ffffff;color:#111111"${useIEEE ? ' class="ieee-paper"' : ''}>
+<body style="background:#ffffff;color:#111111" class="p2pmd-note${useIEEE ? ' ieee-paper' : ''}">
   ${bodyContent}
   ${pageFooter}
 </body>
@@ -3637,11 +3646,9 @@ async function buildSlidesHtml(markdown) {
     .slide a { color: #0066cc; text-decoration: none; }
     .slide a:hover { text-decoration: underline; }
     .nav-arrow { position: fixed; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.1); border: none; color: #333; font-size: 3rem; width: 80px; height: 80px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: opacity 0.5s ease, transform 0.3s ease, background 0.3s ease; z-index: 100; opacity: 1; }
-    .nav-arrow.hidden { opacity: 0; pointer-events: none; }
+    .nav-arrow.hidden, .nav-arrow.disabled { opacity: 0; pointer-events: none; }
     .nav-arrow:hover { background: rgba(0,0,0,0.2); transform: translateY(-50%) scale(1.1); }
     .nav-arrow:active { transform: translateY(-50%) scale(0.95); }
-    .nav-arrow.disabled { opacity: 0.3; cursor: not-allowed; }
-    .nav-arrow.disabled:hover { background: rgba(0,0,0,0.1); transform: translateY(-50%) scale(1); }
     #prev-arrow { left: 2rem; }
     #next-arrow { right: 2rem; }
     #progress-bar { position: fixed; bottom: 0; left: 0; height: 4px; background: #0066cc; transition: width 0.3s ease; z-index: 101; }
@@ -3921,37 +3928,7 @@ function attachInlineSlidesListeners() {
 }
 
 function insertSlidesTemplate(skipConfirmation = false) {
-  const template = `# Welcome to Your Presentation
-
-Your first slide content goes here
-
-<!-- Speaker notes: Introduce yourself and the topic -->
-
----
-
-# Slide 2: Key Points
-
-- Point 1
-- Point 2
-- Point 3
-
-<!-- Speaker notes: Elaborate on each point -->
-
----
-
-# Slide 3: More Content
-
-Add your content here
-
-<!-- Speaker notes: Add additional context -->
-
----
-
-# Thank You!
-
-Any questions?
-
-<!-- Speaker notes: Open floor for Q&A -->`;
+  const template = SLIDES_TEMPLATE;
   
   if (!skipConfirmation && markdownInput.value.trim().length > 0) {
     const confirmed = confirm("This will clear your notes and give you a slides template. Continue?");
@@ -3993,13 +3970,49 @@ async function openFullPreview() {
   }
 }
 
+// A research paper's PDF is the preview's pages (paper-pages.js), a page to
+// a sheet of A4, so it has just what the preview shows. It printed the note
+// its own way before, and the preview cut pages another, so a table that fit
+// in the PDF ran over the next column in the preview. Any other note prints
+// as published.
+async function buildPdfHtml(markdown) {
+  if (window.latexModeEnabled && window.ieeeModeEnabled) {
+    const pages = await paperPagesHtml(markdown || "");
+    if (pages) {
+      const katexCSS = await loadKatexCSS();
+      return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>p2pmd document</title>
+  <style>${katexCSS}</style>
+  <style>${PAPER_PAGES_CSS}</style>
+  <style>${PAPER_PRINT_PAGE_CSS}</style>
+</head>
+<body class="ieee-paper-pages">
+${pages}
+</body>
+</html>`;
+    }
+  }
+  return buildPublishHtml(markdown, { forPdf: true });
+}
+
 async function exportToPdf() {
-  const html = await buildPublishHtml(markdownInput.value);
+  const html = await buildPdfHtml(markdownInput.value);
   const fileName = getExportFileName("pdf");
   if (window.peersky?.printToPdf) {
-    window.peersky.printToPdf(html, fileName).finally(() => {
-      if (exportMenu?.open) exportMenu.open = false;
-    });
+    // An export that made no PDF did nothing the person could see. They are
+    // told why now, a call that fails outright included.
+    let result;
+    try {
+      result = await window.peersky.printToPdf(html, fileName);
+    } catch {
+      result = { error: "failed" };
+    }
+    if (exportMenu?.open) exportMenu.open = false;
+    const problem = pdfExportProblem(result);
+    if (problem) alert(problem);
     return;
   }
   const blob = new Blob([html], { type: "text/html" });
@@ -4663,7 +4676,20 @@ function setView(view) {
   if (setupPage) setupPage.classList.toggle("hidden", view !== "setup");
   if (editorPage) editorPage.classList.toggle("hidden", view !== "editor");
   if (view === "onboarding") syncOnboardingInput();
+  syncTabTitle();
 }
+
+// The tab says which note is open (tab-title.js): on every view, after every
+// render (typing, a peer's edit, the AI) and as the document title is typed.
+function syncTabTitle() {
+  const title = p2pmdTabTitle({
+    inNote: Boolean(editorPage) && !editorPage.classList.contains("hidden"),
+    title: titleInput?.value,
+    content: markdownInput?.value,
+  });
+  if (document.title !== title) document.title = title;
+}
+document.addEventListener("p2pmd:rendered", syncTabTitle);
 
 function setPrivacyChoice(isPrivate) {
   privateMode.checked = isPrivate;
@@ -4769,7 +4795,19 @@ setupNameForm?.addEventListener("submit", (event) => {
   setupNameForm.classList.add("hidden");
   setupNameRow.classList.remove("hidden");
 });
-roomHistorySearch?.addEventListener("input", renderRecentRooms);
+// A new search starts on its first page.
+roomHistorySearch?.addEventListener("input", () => {
+  recentPage = 1;
+  renderRecentRooms();
+});
+roomHistoryPrev?.addEventListener("click", () => {
+  recentPage -= 1;
+  renderRecentRooms();
+});
+roomHistoryNext?.addEventListener("click", () => {
+  recentPage += 1;
+  renderRecentRooms();
+});
 
 joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -5000,6 +5038,12 @@ async function uploadMediaToHyperdrive(file) {
 }
 
 markdownInput.addEventListener("drop", async (e) => {
+  // Read only while the host is away or Local AI writes: a picture
+  // dropped then would go in around text that is not the note's.
+  if (markdownInput.readOnly) {
+    if (e.dataTransfer?.files?.length) e.preventDefault();
+    return;
+  }
   const files = e.dataTransfer?.files;
   if (!files || files.length === 0) return;
   const imageFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -5057,6 +5101,7 @@ markdownInput.addEventListener("drop", async (e) => {
 if (titleInput) {
   titleInput.addEventListener("input", () => {
     scheduleDraftSave();
+    syncTabTitle();
   });
 }
 
@@ -5113,26 +5158,14 @@ fullPreviewButton.addEventListener("click", openFullPreview);
 
 document.addEventListener("keydown", (e) => {
   if (!isSlideMode) return;
-  
-  // Only navigate slides if focus is NOT on the markdown editor
-  const isFocusedOnEditor = document.activeElement === markdownInput;
-  if (isFocusedOnEditor) return;
-  
-  if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-    e.preventDefault();
-    prevInlineSlide();
-  } else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " ") {
-    e.preventDefault();
-    nextInlineSlide();
-  } else if (e.key === "Escape") {
-    exitSlideMode();
-  } else if (e.key === "Home") {
-    e.preventDefault();
-    showInlineSlide(0);
-  } else if (e.key === "End") {
-    e.preventDefault();
-    showInlineSlide(slidesData.length - 1);
-  }
+  const move = slideKeyFor(e);
+  if (!move) return;
+  if (move !== "exit") e.preventDefault();
+  if (move === "previous") prevInlineSlide();
+  else if (move === "next") nextInlineSlide();
+  else if (move === "first") showInlineSlide(0);
+  else if (move === "last") showInlineSlide(slidesData.length - 1);
+  else exitSlideMode();
 });
 if (clearDraftButton) {
   clearDraftButton.addEventListener("click", async () => {
@@ -5158,6 +5191,8 @@ initMarkdown();
 initToolbar();
 
 let recentRooms = [];
+// The page of the list in sight, from 1.
+let recentPage = 1;
 
 async function loadRecentRooms() {
   if (!roomHistoryList) return;
@@ -5198,10 +5233,17 @@ async function loadRecentRooms() {
 function renderRecentRooms() {
   if (!roomHistoryList) return;
   const shown = filterRecentNotes(recentRooms, roomHistorySearch?.value);
+  // Ten at a time past ten, with Previous and Next, rather than a long list.
+  const view = pageOfNotes(shown, recentPage);
+  recentPage = view.page;
   roomHistory?.classList.toggle("hidden", recentRooms.length === 0);
   roomHistorySearch?.classList.toggle("hidden", recentRooms.length <= RECENT_SEARCH_AFTER);
   roomHistoryEmpty?.classList.toggle("hidden", shown.length > 0 || recentRooms.length === 0);
-  roomHistoryList.replaceChildren(...shown.map((note) => {
+  roomHistoryPages?.classList.toggle("hidden", view.pages <= 1);
+  if (roomHistoryPrev) roomHistoryPrev.disabled = view.page <= 1;
+  if (roomHistoryNext) roomHistoryNext.disabled = view.page >= view.pages;
+  if (roomHistoryPage) roomHistoryPage.textContent = `${view.page} of ${view.pages}`;
+  roomHistoryList.replaceChildren(...view.notes.map((note) => {
     const name = note.label || shortNoteKey(note.key);
     const isPrivate = isPrivateNoteKey(note.key);
     const action = note.hosted ? "Reopen" : "Join";

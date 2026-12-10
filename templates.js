@@ -114,6 +114,48 @@ where $R$ is updates/sec, $B$ is network bandwidth, and $S$ is average payload s
   }
 ];
 
+// What the Slides button puts in a note that is no deck yet (p2p.js).
+export const SLIDES_TEMPLATE = `# Welcome to Your Presentation
+
+Your first slide content goes here
+
+<!-- Speaker notes: Introduce yourself and the topic -->
+
+---
+
+# Slide 2: Key Points
+
+- Point 1
+- Point 2
+- Point 3
+
+<!-- Speaker notes: Elaborate on each point -->
+
+---
+
+# Slide 3: More Content
+
+Add your content here
+
+<!-- Speaker notes: Add additional context -->
+
+---
+
+# Thank You!
+
+Any questions?
+
+<!-- Speaker notes: Open floor for Q&A -->`;
+
+// Whether a note is one of the templates just as it was put in. Local AI
+// writes such a note anew, in the template's own kind (a paper, a deck),
+// rather than editing it: asked to edit it, a small model kept its sample
+// lines ("Your first slide content goes here").
+export function isUntouchedTemplate(text) {
+  const value = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  return !!value && (value === SLIDES_TEMPLATE.trim() || TEMPLATES.some((template) => template.content.trim() === value));
+}
+
 /**
  * Replace editor content with a selected template.
  */

@@ -17,13 +17,15 @@ P2P Markdown is a real-time, peer-to-peer collaborative markdown editor built in
 - Local publishing to `hyper://` or `ipfs://`
 - On `hyper://`, publish Public (anyone with the link) or Private (encrypted, so only your own linked devices can open it), as on the phone
 - Optional HTTPS sharing for IPFS-published content via `dweb.link` URL mapping
+- Edit, Split and Preview views, as in HackMD: the editor alone by default, side by side with a bar you drag (it stays where you leave it), or the preview alone
+- An outline beside the note: its #, ## and ### headings, nested, a click away in the editor and the preview, with the one you are reading marked in whichever of the two you scroll. It follows every edit in the room, closes, and on a phone opens from its button
 - Presentation slides mode with speaker notes and navigation
 - Drag-and-drop image upload to IPFS (auto-compressed, inserted as markdown)
 - Draft storage using local Hyperdrive
-- Content generation via local LLMs (with slides format support)
+- Local AI: a note written, edited or asked about by your own models, its words coming into the note as the model writes them (see below)
 - Offline KaTeX math rendering for inline (`$...$`) and block (`$$...$$`) LaTeX notation
 - Scientific writing templates (Research Paper with IEEE two-column preview/export, Technical Documentation)
-- Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples))
+- Export to HTML, PDF, or Slides, fully offline with no CDN dependencies (check [export examples](./examples)). A note looks the same in the preview as in its PDF
 - SSE keepalive + auto-reconnect for mobile/idle clients
 - Peer visibility dashboard for connected peers, roles, live editing state, and edit history
 - Colored cursor and line traces with hover name chips for collaborative context
@@ -45,7 +47,7 @@ Your opening content
 ```
 
 **Navigation:**
-- Arrow keys: `←` / `→` to navigate slides
+- Arrow keys: `←` / `→` to navigate slides, and Space for the next one. Keys typed into a field (the note, the AI prompt, the title) stay in the field
 - Click left/right half of screen to navigate
 - Progress bar and slide counter at bottom
 - Auto-detection: slides render automatically when `---` delimiters are present
@@ -55,6 +57,32 @@ Your opening content
 - Full-screen preview mode
 - Export/publish as interactive HTML slides
 - Footer with p2pmd and PeerSky branding
+
+### Local AI
+
+**Local AI** under the note writes a new note into an empty one, edits the note, or answers a question about it below the prompt.
+
+- A new note comes into the note as the model writes it, and the preview follows. The note is read only meanwhile, and nothing of a half-written answer goes to peers or into the draft. If a peer changes the note while it writes, the rest comes in below the prompt instead, with Copy and Insert.
+- An edit touches only what it changes. PeerSky works out which part the instruction is about, without a model: the text you selected a moment ago, or the section the instruction names ("fix the typo in the Plan section", "add a row to the table"). The model gets that part alone and writes it again, and only the lines and words that differ go into the note, one change at a time, with a caret named **AI** shown where each one lands. The rest of the note is never written again, the note stays yours to write in meanwhile, and what someone else in the room changed during the run stays. When nothing says where ("fix all typos"), the model gets the whole note, and still only what differs goes in. Nothing goes in before the model has written all of it: until then the status says how many words it has written ("Editing the note… 85 words"). An answer that wrote past its part, or whose place in the note is gone, is shown below the prompt instead, and an edit that failed says the note was not changed.
+- The pill under the prompt picks the model: **Automatic** (a model picked for each prompt) or one of your models, with every place it is ("This computer and Mac mini", a device's name), never a promise of where it runs. A mark shows the ones that read pictures. The choice is kept for P2PMD alone. If that model is gone later, Automatic takes over and the panel says so. With another AI server set in Settings, the pill only names its model.
+- While it works, the status says which model writes, where, and the memory it holds there, as in "Writing… · Qwen3.5 9B on Studio · 7.4 GB memory in use".
+- Enter sends a prompt, and Shift+Enter makes a new line in it. Prompts sent while it works are taken (Enter, or Send). Before the model has begun to write, it starts again with all of them, so one answer covers them; once it writes, they run after it. Stop ends it and puts the prompts that did not run back in the box.
+- Once it is done the prompt box is empty for the next one. **Undo** puts the note back as it was (after an edit, it takes back the AI's changes alone and keeps what was written elsewhere since), and Cmd+Z in the note takes an answer or a change back. **Retry** runs the same prompt again with the same model in place of the last answer, and Undo after it still goes back to the note before either.
+- The note turns into slides only when you ask for them, or when it already is. Otherwise a `---` line from the model is written `***` (the same line across the page), or a heading when it sits under a line of words.
+- Slides can be asked for in any language PeerSky comes in ("crea diapositivas", "スライドを作って"), and "slides from my notes" makes them with no other word. Slides asked of a note that is no deck yet make the whole note the deck, never one section of it, and once it is written the slides show: the Edit view opens the preview beside the note, as the slides button does.
+- A research paper is written in the Research Paper template's format: `<!-- ieee -->` on the first line, the title as a `##` heading, the author in bold under it (the name the ask gave, or Your Name), `### Abstract`, numbered `###` sections and `### References`. The model gets that format with a short sample, and whatever shape it writes the paper in is put in it, so the preview lays it out as pages in two columns. A paper can be asked for in any language PeerSky comes in ("a short paper on how bees make honey", "un artículo científico", "研究論文"). A note that is no paper yet is made into one, and once it is written LaTeX mode comes on and the Edit view opens the preview beside the note, as the template does. A paper is edited as a paper.
+- A paper with no abstract gets the first paragraph of its first section as one, and its sections are numbered anew, as the template's are.
+- A slide that holds a whole outline (its points each with points under them, or parts under headings of their own) is made a slide for each part, the talk's title written on one slide with the first one gets a slide of its own, and a slide the model wrote over again goes.
+- Today's date, which PeerSky tells the model, never goes into the note.
+- A note that is a template just as it was put in (the Slides button's, or one from the template menu) is written anew in the template's kind: asked for anything, the slides template gives a deck of the model's own, never one around the template's lines.
+- A model that sends nothing for two minutes (five before its first words, while it may still be loading) is stopped, with Retry. One that keeps writing is never cut off.
+- **Clear** empties the prompt with the note.
+- A reload in the middle of an answer loses nothing: the prompt is back in the box, the words so far show below it (not in the note, which stays as it was), and History lists the run as stopped, with how far it got and **Retry**. A stopped run is never saved to AI memory as if it had finished, and each note keeps its own.
+- Once what the model wrote is in the note, the panel closes so the note has the room, and a notice says what changed, with **Undo** and **Retry**, for 8 seconds or until you type in the note. An answer to read, a failure or a stop keeps the panel open with its status, Undo and Retry, and so does a prompt being typed or waiting its turn. The gear in the panel's corner opens Settings > AI / LLMs.
+- **History** lists the run going now on top, marked **In progress**, with its prompt and what it is doing; a click on it goes back to the panel. Under it are the runs that stopped and, with AI memory on, every prompt that finished, newest first. Opening one only shows it, its prompt and what it made, beside the note: the run goes on, and the note keeps what it has. **Use this** puts it in place of the note as one change that **Undo** (or Cmd+Z) takes back, and it waits while a run goes or the host is away. **Back to current** closes History with the note and the run as they are. A run that ends is listed with the rest.
+- While another answer has the model, the status says "Waiting for another answer to finish…", and the answer starts once it may.
+- A model that gets stuck repeating itself (the same few characters a dozen times, or the same line six times) is stopped at once. The words up to the first copy show below the prompt, the note stays as it was, and the status says "Stopped: the model kept repeating itself." with **Retry**. Tables, lists, rules and code blocks repeat on purpose and are left alone.
+- A note made with AI memory on keeps the time of the newest memory it had. When newer AI memory is about it (the question in a chat shares the note's words, decided on this device with no model), the panel says so quietly, with **Update** (an edit that uses the new memory) and **Dismiss** (remembered). Nothing changes until you pick Update, and nothing shows with AI memory off.
 
 ### Math & Scientific Writing
 
@@ -89,6 +117,7 @@ When LaTeX mode is ON, the document contains a top marker `<!-- ieee -->`, and t
 - Structured title, author, and abstract front matter
 - Times New Roman serif font at 10pt
 - "made by p2pmd" footer at bottom right
+- The preview shows the very pages Export PDF prints: the same page breaks, tables and figures on each page
 
 **Offline exports:**
 All exported HTML, PDF, and Slides inline KaTeX CSS and bundled font assets, so there are no CDN dependencies. Exported files render math correctly even without internet.
@@ -155,6 +184,7 @@ P2PMD implements production-grade security measures:
 - **Rate Limiting**: DoS protection (5 room creations/min, 10 rehosts/min)
 - **CORS Policy**: Protocol-level origin validation prevents external API access
 - **Minimal Logging**: Sensitive data (keys, seeds) redacted from production logs
+- **Export PDF**: The Save dialog and the file it writes are PeerSky's ([`pdf-export-ipc.js`](./pdf-export-ipc.js)). It answers PeerSky's own P2P apps only, checks what they send, and shows one Save dialog at a time. The document prints sandboxed with scripts off, from an address made for that one export and answered once, and it may hold no frame, object or embed, so nothing on this computer or the local network is printed into it through one. A note of up to 64 MB of HTML exports. A picture that has not loaded after a minute is left out, and the page says so, as it says why when there is no PDF
 - **Modern API**: Uses Electron's `protocol.handle()` with native Request/Response objects
 
 Before sealed copies, the desktop kept them in `rooms/` on the publish drive, each named after its note's key, so anyone with a link published from that drive could read every note and join the private ones. P2PMD now moves them to the drafts drive the first time it opens and deletes them there. A drive keeps its history, though, so whoever already has a link you published before can still read the copies written until then. Treat the notes from that time as shared with them, and start new ones for anything they should not see.

@@ -68,6 +68,16 @@ export function updateCursorOverlay(peers) {
 
 export function setLocalColor(color) {}
 
+/* Where Local AI is writing, drawn like a peer's caret, named "AI".
+   Null takes it away. On this device only: peers get the edit itself. */
+const AI_CURSOR_COLOR = "#8b5cf6";
+let _aiCursorOffset = null;
+
+export function setAiCursor(offset) {
+  _aiCursorOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : null;
+  _scheduleUpdate();
+}
+
 export function updateLineAuthors(lineAuthorsMap) {
   _lineAuthors = lineAuthorsMap && typeof lineAuthorsMap === "object" ? lineAuthorsMap : {};
   _scheduleUpdate();
@@ -99,6 +109,7 @@ export function destroyCursorOverlay() {
   _localClientId = null;
   _peers = [];
   _lineAuthors = {};
+  _aiCursorOffset = null;
 }
 
 function _scheduleUpdate() {
@@ -286,6 +297,12 @@ function _collectCursorEntries(text) {
     if (typeof peer.cursorLine !== "number" || peer.cursorLine <= 0) continue;
     entries.push({ peer, offset: _lineColumnToOffset(text, peer.cursorLine, peer.cursorColumn) });
   }
+  if (_aiCursorOffset !== null) {
+    entries.push({
+      peer: { clientId: "create-with-ai", name: "AI", color: AI_CURSOR_COLOR, isTyping: true, ai: true },
+      offset: Math.min(_aiCursorOffset, text.length)
+    });
+  }
   return entries;
 }
 
@@ -343,6 +360,7 @@ function _renderLiveCursors(entries, coords, defaultLineHeight) {
     // The name sits above the caret. With no room there, as on the first
     // line, it was cut off under the toolbar, so it goes below instead.
     if (top < PEER_NAME_ROOM_PX) chip.classList.add("name-below");
+    if (peer.ai) chip.classList.add("ai-cursor");
     chip.dataset.peerName = name;
     chip.title = name;
     fragment.appendChild(chip);

@@ -43,12 +43,26 @@ jobs:
           node --check common.js
           node --check templates.js
           node --check noteEditor.js
+          node --check paper-pages.js
+          node --check note-styles.js
           node --check slides.js
           node --check toolbar.js
           node --check cursorOverlay.js
           node --check ai-generator.js
+          node --check ai-run.js
+          node --check ai-text.js
+          node --check model-menu.js
+          node --check slide-keys.js
+          node --check ai-job.js
+          node --check ai-memory.js
+          node --check ai-loop.js
+          node --check ai-edit.js
+          node --check outline.js
+          node --check view-mode.js
+          node --check layout.js
           node --check peers.js
           node --check pdf-export-ipc.js
+          node --check pdf-export-problem.js
           node --check p2p.js
 
       - name: Test suite
