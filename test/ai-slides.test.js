@@ -217,7 +217,8 @@ describe("slides the way the slides view splits them", () => {
 
   it("makes the answer slides before it goes into the note, new or edited", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(source, /else if \(mode !== "question" && scope\?\.kind !== "heading"\) \{/);
+    assert.match(source, /const oneLine = scope\?\.kind === "heading" \|\| scope\?\.kind === "title";/);
+    assert.match(source, /else if \(mode !== "question" && !oneLine\) \{/);
     assert.match(source, /const whole = !scope \|\| \(scope\.kind === "note" && wantsSlides\(asks\)\);/);
     assert.match(source, /output = toSlides\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ original: part, whole \}\)\.trim\(\);/);
   });

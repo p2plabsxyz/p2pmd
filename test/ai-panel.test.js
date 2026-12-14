@@ -152,7 +152,10 @@ describe("an edit", () => {
   it("goes into the note change by change, with the AI's caret shown, and never streams the note again", async () => {
     // Only a new note streams into the note.
     assert.match(generator, /const live = mode === "new";/);
-    assert.match(generator, /setAiCursor\(place\.start\);\n\s+await sleep\(pause\);/);
+    assert.match(generator, /setAiCursor\(place\.start\);\n\s+await wait\(\);/);
+    // Brought to the first change only: brought to each, the note jumped up
+    // and down.
+    assert.match(generator, /if \(!shown\) revealInNote\(place\.start\);\n\s+shown = true;/);
     assert.match(generator, /applyAt\(now\.start, now\.end, hunk\.after\);/);
     const overlay = await readFile(new URL("../cursorOverlay.js", import.meta.url), "utf8");
     assert.match(overlay, /export function setAiCursor\(offset\)/);

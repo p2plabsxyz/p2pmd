@@ -16,16 +16,17 @@ import {
   aiLogDialog,
   aiLogs,
   closeAiLog,
-  clearDraftButton
+  clearDraftButton,
+  titleInput
 } from "./common.js";
 import { renderPreview, editorOffsetTop } from "./noteEditor.js";
 import { setAiCursor } from "./cursorOverlay.js";
 import { attributeLocalWholeDocument, scheduleSend, scheduleDraftSave, startAiWriting, showAiText, endAiWriting, currentNoteKey } from "./p2p.js";
-import { stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, modeFor, isQuestion, wantsSlides, formatFor, makesOver, hasSlideMarks, hasPaperMark, withoutSlideMarks, toSlides, toPaper, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
+import { stripThink, countWords, failedText, deltaParts, errorText, needsSettings, modeFor, isQuestion, wantsSlides, formatFor, makesOver, hasSlideMarks, hasPaperMark, withoutSlideMarks, toSlides, toPaper, withoutChatter, buildMessages, EDIT_SLIDES, NOTE_ANSWER_TOKENS, noteForQuestion, noteRoom } from "./ai-text.js";
 import { isUntouchedTemplate } from "./templates.js";
 import { streamChat, whenSent, combinePrompts, waitStatus, sendsPrompt } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
-import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens } from "./ai-edit.js";
+import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens, titleLine, asksToAddOnly, addsAtStart, editProgress, appliedWords } from "./ai-edit.js";
 import { createJobStore, dropStoppedBefore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
 import { findLoop, LOOP_CHECK_CHARS, LOOP_STOPPED } from "./ai-loop.js";
 import { CONTEXT_ENTRIES, askDevices, devicesContext, dropRecordsBefore, memoryContext, newsContext, memoryRecord, memoryKey, readRecord, writeRecord, memoryNews } from "./ai-memory.js";
@@ -649,29 +650,36 @@ function revealInNote(offset) {
 
 // One change into the note as it is now, the way typing goes in: peers get
 // that change alone, Cmd+Z takes it back, and the person's own caret, focus
-// and place in the note stay as they were.
+// and place in the note stay as they were. A change above what is in sight
+// moves it by as much as the change is high, so what is in sight stays put.
 function applyAt(start, end, text) {
   const selStart = markdownInput.selectionStart;
   const selEnd = markdownInput.selectionEnd;
   const top = markdownInput.scrollTop;
+  const above = top > 0 && (editorOffsetTop(end) ?? Infinity) < top;
+  const height = markdownInput.scrollHeight;
   const focused = editNote(start, end, text);
   const delta = text.length - (end - start);
   const moved = (at) => (at <= start ? at : at >= end ? at + delta : start + text.length);
   markdownInput.setSelectionRange(moved(selStart), moved(selEnd));
   selectedAt = 0;
-  markdownInput.scrollTop = top;
+  markdownInput.scrollTop = Math.max(0, top + (above ? markdownInput.scrollHeight - height : 0));
   if (focused && focused !== document.body && focused !== markdownInput) focused.focus({ preventScroll: true });
 }
 
 // The changes of an edit into the note, one at a time, each at its place in
 // the note as it is by then, with the AI's caret shown there first. What
 // someone else changed meanwhile stays: a change whose place is gone is left
-// out and counted. Stop ends it between two changes.
+// out and counted. Stop ends it between two changes. The note is brought to
+// the first change only, once: brought to each one, it jumped up and down
+// the note. A few seconds in all, however many changes.
 async function applyEdit(current, hunks) {
   const applied = [];
   let missed = 0;
   let shift = 0;
-  const pause = hunks.length > 8 ? 110 : 360;
+  let shown = false;
+  const pause = Math.max(40, Math.min(360, Math.round(1600 / Math.max(1, hunks.length))));
+  const wait = () => sleep(pause);
   for (const hunk of hunks) {
     if (current.controller.signal.aborted || current.left || current.cleared) break;
     const place = markdownInput.readOnly ? null : placeHunk(markdownInput.value, hunk, hunk.at + shift);
@@ -679,9 +687,10 @@ async function applyEdit(current, hunks) {
       missed++;
       continue;
     }
-    revealInNote(place.start);
+    if (!shown) revealInNote(place.start);
+    shown = true;
     setAiCursor(place.start);
-    await sleep(pause);
+    await wait();
     // Again: the note may have changed in that moment.
     const now = markdownInput.readOnly ? null : placeHunk(markdownInput.value, hunk, place.start);
     if (!now || current.left || current.cleared) {
@@ -692,7 +701,7 @@ async function applyEdit(current, hunks) {
     shift = now.start - hunk.at + hunk.after.length - hunk.before.length;
     applied.push({ start: now.start, before: hunk.before, after: hunk.after, lead: hunk.lead });
     setAiCursor(now.start + hunk.after.length);
-    await sleep(pause);
+    await wait();
   }
   setAiCursor(null);
   return { applied, missed };
@@ -716,8 +725,20 @@ function undoEdit(record) {
   let tail = 0;
   while (tail < now.length - head && tail < text.length - head && now[now.length - 1 - tail] === text[text.length - 1 - tail]) tail++;
   if (now !== text) applyAt(head, now.length - tail, text.slice(head, text.length - tail));
+  if (record.titleWas !== undefined) setDocumentTitle(record.titleWas);
   record.applied = false;
   return true;
+}
+
+// The Document title the publish bar has, when the person gave the note one:
+// a new title asked of Local AI is that one too, or the tab would go on
+// showing the old one. Gives back what it was, or undefined when it has none.
+function setDocumentTitle(title) {
+  if (!titleInput || !titleInput.value.trim()) return undefined;
+  const was = titleInput.value;
+  titleInput.value = title;
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  return was;
 }
 
 function offerEditUndo(record) {
@@ -1122,7 +1143,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   let wait = "";
   // The memory the answer holds on the device that runs it.
   let inUse = "";
-  // How much an edit has written so far ("85 words").
+  // How far an edit has come ("40%").
   let written = "";
   current.showWorking = () => {
     if (job !== current) return;
@@ -1153,10 +1174,10 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     if (mode === "question") {
       showAnswer(text);
     } else if (mode === "edit") {
-      // Nothing into the note yet: the status says how much is written, and
+      // Nothing into the note yet: the status says how far it has come, and
       // the AI's caret waits at the part it is writing again, brought into
       // sight once.
-      const now = writtenSoFar(text);
+      const now = editProgress(text, part);
       if (now !== written) {
         written = now;
         current.showWorking();
@@ -1186,84 +1207,89 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   let checkedAt = 0;
   const startedAt = new Date().toISOString();
   try {
-    await picker.ready();
-    current.model = model !== undefined ? picker.check(model) : picker.model();
-    store?.update(jobId, { model: current.model ?? null });
-    modelLabel(current.model).then((text) => {
-      if (!routed && text) {
-        where = text;
-        current.showWorking();
+    if (scope?.title) {
+      // A title given word for word goes in as it is, with no model.
+      content = titleLine(scope, part);
+    } else {
+      await picker.ready();
+      current.model = model !== undefined ? picker.check(model) : picker.model();
+      store?.update(jobId, { model: current.model ?? null });
+      modelLabel(current.model).then((text) => {
+        if (!routed && text) {
+          where = text;
+          current.showWorking();
+        }
+      });
+      if (live && !controller.signal.aborted) startAiWriting();
+      // An edit goes without the recent chats: it is about the words in the
+      // note, and a small model wrote the chats into the note instead. News
+      // picked for an update of the note still goes along.
+      const partOnly = !!scope && scope.kind !== "note";
+      memory = scope && !news ? null : await buildMemoryContext(prompt);
+      const memText = (scope ? "" : memory?.text || "") + (news ? newsContext(news) : "");
+      // A question about a note longer than the model reads at once goes
+      // with the parts of the note that bear on it (ai-text.js).
+      if (mode === "question") {
+        let contextTokens;
+        try { contextTokens = (await window._llmBridge?.modelInfo?.(current.model === undefined ? undefined : { model: current.model }))?.contextTokens; } catch {}
+        fitted = noteForQuestion(prompt, source, noteRoom(contextTokens, { used: memText.length }));
       }
-    });
-    if (live && !controller.signal.aborted) startAiWriting();
-    // An edit goes without the recent chats: it is about the words in the
-    // note, and a small model wrote the chats into the note instead. News
-    // picked for an update of the note still goes along.
-    const partOnly = !!scope && scope.kind !== "note";
-    memory = scope && !news ? null : await buildMemoryContext(prompt);
-    const memText = (scope ? "" : memory?.text || "") + (news ? newsContext(news) : "");
-    // A question about a note longer than the model reads at once goes
-    // with the parts of the note that bear on it (ai-text.js).
-    if (mode === "question") {
-      let contextTokens;
-      try { contextTokens = (await window._llmBridge?.modelInfo?.(current.model === undefined ? undefined : { model: current.model }))?.contextTokens; } catch {}
-      fitted = noteForQuestion(prompt, source, noteRoom(contextTokens, { used: memText.length }));
-    }
-    const messages = scope && scope.kind !== "note"
-      ? editMessages(prompt, part, memText, { heading: scope.kind === "heading", slides: slides ? EDIT_SLIDES : "" })
-      : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { format, parts: fitted?.cut === true, makeOver });
-    if (!controller.signal.aborted) {
-      const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };
-      if (current.model !== undefined) args.model = current.model;
-      // The reasoning only says the model is at work: the note never gets it.
-      await streamChat(args, controller.signal, (value) => {
-        const waitNow = waitStatus(value);
-        if (waitNow !== null) {
-          wait = waitNow;
-          current.showWorking();
-          return;
-        }
-        if (wait) {
-          wait = "";
-          current.showWorking();
-        }
-        // The first piece says where the answer runs (PeerSky's own pages).
-        if (value?.route && !routed) {
-          routed = true;
-          where = routeText(value.route, picker.nameOf(current.model));
-          answeredBy = routeModel(value.route, picker.nameOf(current.model));
-          inUse = memoryInUse(value.route);
-          current.showWorking();
-        }
-        // The device running it stopped and another went on from where it
-        // was: the note goes on as it was, and the status names that one.
-        if (value?.recovered && typeof value.recovered === "object") {
-          where = movedText(value.recovered, answeredBy);
-          inUse = "";
-          current.showWorking();
-        }
-        const { text, reasoning } = deltaParts(value);
-        if (!text && !reasoning) return;
-        content += text;
-        if (!loop && content.length - checkedAt >= LOOP_CHECK_CHARS) {
-          checkedAt = content.length;
-          loop = findLoop(stripThink(content));
-          if (loop) {
-            controller.abort();
+      const messages = scope && scope.kind !== "note"
+        ? editMessages(prompt, part, memText, { heading: scope.kind === "heading", titleOf: scope.kind === "title" ? source : "", slides: slides ? EDIT_SLIDES : "" })
+        : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { format, parts: fitted?.cut === true, makeOver });
+      if (!controller.signal.aborted) {
+        const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };
+        if (current.model !== undefined) args.model = current.model;
+        // The reasoning only says the model is at work: the note never gets it.
+        await streamChat(args, controller.signal, (value) => {
+          const waitNow = waitStatus(value);
+          if (waitNow !== null) {
+            wait = waitNow;
+            current.showWorking();
             return;
           }
-        }
-        if (!current.writing && stripThink(content).trim()) {
-          current.writing = true;
-          verb = mode === "question" ? "Answering" : mode === "edit" ? `Editing ${scope.label}` : "Writing";
-          store?.update(jobId, { label: verb });
-          current.showWorking();
-        } else if (reasoning && !current.writing && verb !== "Thinking") {
-          verb = "Thinking";
-          current.showWorking();
-        }
-        if (!frame) frame = requestAnimationFrame(draw);
-      }, { bridge: window._llmBridge, llm: window.llm });
+          if (wait) {
+            wait = "";
+            current.showWorking();
+          }
+          // The first piece says where the answer runs (PeerSky's own pages).
+          if (value?.route && !routed) {
+            routed = true;
+            where = routeText(value.route, picker.nameOf(current.model));
+            answeredBy = routeModel(value.route, picker.nameOf(current.model));
+            inUse = memoryInUse(value.route);
+            current.showWorking();
+          }
+          // The device running it stopped and another went on from where it
+          // was: the note goes on as it was, and the status names that one.
+          if (value?.recovered && typeof value.recovered === "object") {
+            where = movedText(value.recovered, answeredBy);
+            inUse = "";
+            current.showWorking();
+          }
+          const { text, reasoning } = deltaParts(value);
+          if (!text && !reasoning) return;
+          content += text;
+          if (!loop && content.length - checkedAt >= LOOP_CHECK_CHARS) {
+            checkedAt = content.length;
+            loop = findLoop(stripThink(content));
+            if (loop) {
+              controller.abort();
+              return;
+            }
+          }
+          if (!current.writing && stripThink(content).trim()) {
+            current.writing = true;
+            verb = mode === "question" ? "Answering" : mode === "edit" ? `Editing ${scope.label}` : "Writing";
+            store?.update(jobId, { label: verb });
+            current.showWorking();
+          } else if (reasoning && !current.writing && verb !== "Thinking") {
+            verb = "Thinking";
+            current.showWorking();
+          }
+          if (!frame) frame = requestAnimationFrame(draw);
+        }, { bridge: window._llmBridge, llm: window.llm });
+      }
     }
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -1281,8 +1307,10 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   // A loop is cut back to its first copy.
   output = loop ? loop.kept : stripThink(content).trim();
   if (mode === "new") output = withoutChatter(output).trim();
+  // A heading or a title is one line, never slides or a paper.
+  const oneLine = scope?.kind === "heading" || scope?.kind === "title";
   if (!slides) output = withoutSlideMarks(output).trim();
-  else if (mode !== "question" && scope?.kind !== "heading") {
+  else if (mode !== "question" && !oneLine) {
     // Slides as the slides view and Export slides split them, whatever
     // shape the model wrote them in (ai-text.js). A deck asked for whole is
     // made whole; part of a deck, or a deck edited for something else,
@@ -1290,7 +1318,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     const whole = !scope || (scope.kind === "note" && wantsSlides(asks));
     output = toSlides(scope ? withoutChatter(output, { original: part }) : output, { original: part, whole }).trim();
   }
-  if (format === "paper" && mode !== "question" && scope?.kind !== "heading") {
+  if (format === "paper" && mode !== "question" && !oneLine) {
     // A paper as the preview lays it out (ai-text.js): made whole when it
     // was asked for whole, else with its mark kept on top.
     output = toPaper(scope ? withoutChatter(output, { original: part }) : output, { whole: !scope || makeOver, original: part, prompt }).trim();
@@ -1304,7 +1332,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   if (mode === "edit" && output && !loop && !failure && !controller.signal.aborted && !current.left && !current.cleared) {
     // A note made over is all new: an answer shorter than the note is not one
     // that ran out of room.
-    const plan = planEdit(part, output, { note: source, kind: scope.kind, keepTail: !makeOver && !asksForLess(prompt) });
+    const plan = planEdit(part, output, { note: source, kind: scope.kind, keepTail: !makeOver && !asksForLess(prompt), addOnly: asksToAddOnly(prompt), atStart: addsAtStart(prompt) });
     edit = { plan, applied: [], missed: 0, away: markdownInput.readOnly };
     if (!plan.reject && !edit.away) {
       verb = `Putting the changes in ${scope.label}`;
@@ -1344,7 +1372,14 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     last = record;
     const total = edit.plan.hunks.length;
     const stopped = controller.signal.aborted && edit.applied.length + edit.missed < total;
-    let said = stopped ? `Stopped. ${editSummary(edit.applied.length, scope.label)}` : `Done. ${editSummary(edit.applied.length, scope.label)}`;
+    const summary = editSummary(appliedWords(edit.applied), scope.label, edit.applied.length);
+    let said = stopped ? `Stopped. ${summary}` : `Done. ${summary}`;
+    if (scope.label === "the title" && !stopped) {
+      // Said by its new words, and the Document title follows.
+      const title = edit.plan.text.replace(/^\s*#{1,6}\s*/, "");
+      record.titleWas = setDocumentTitle(title);
+      said = `Done. The title is now “${title}”.`;
+    }
     if (edit.missed) said += ` ${edit.missed} more could not be placed: the note changed there meanwhile.`;
     if (edit.plan.cut) said += " The answer stopped short, so the end of that part stays as it was.";
     setStatus(said, "done");
@@ -1374,6 +1409,8 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
     } else if (controller.signal.aborted) {
       showAnswer(edit.plan.text, "Not in the note");
       setStatus("Stopped. The note was not changed.");
+    } else if (scope.title) {
+      setStatus(`The title is already “${scope.title}”.`);
     } else {
       setStatus(scope.kind === "note"
         ? "The model changed nothing in the note. Say which part to change, or select the text first, and try again."

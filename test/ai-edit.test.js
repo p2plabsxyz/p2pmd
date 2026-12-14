@@ -18,6 +18,14 @@ import {
   editSummary,
   asksForLess,
   editTokens,
+  asksAboutTitle,
+  newTitleIn,
+  titleLine,
+  asksToAddOnly,
+  addsAtStart,
+  changedWords,
+  appliedWords,
+  editProgress,
   MAX_HUNKS
 } from "../ai-edit.js";
 
@@ -52,9 +60,11 @@ const partFor = (ask, selection) => {
 };
 
 // The whole edit, as the page does it: plan, then each change at its place.
+// A title given word for word goes in without the model.
 function edit(note, ask, output, { then = (text) => text } = {}) {
   const scope = editScope(note, ask);
-  const plan = planEdit(note.slice(scope.start, scope.end), output, { note, kind: scope.kind, keepTail: !asksForLess(ask) });
+  const part = note.slice(scope.start, scope.end);
+  const plan = planEdit(part, scope.title ? titleLine(scope, part) : output, { note, kind: scope.kind, keepTail: !asksForLess(ask), addOnly: asksToAddOnly(ask), atStart: addsAtStart(ask) });
   let text = note;
   let shift = 0;
   const applied = [];
@@ -76,7 +86,8 @@ function edit(note, ask, output, { then = (text) => text } = {}) {
 describe("the part of the note an edit is about", () => {
   it("is the section the instruction names", () => {
     assert.equal(partFor("Fix the typo in the Plan section.").part, "## Plan\n\nWe arrive on Friday and stay for four nigths. The hotel is near the river.");
-    assert.equal(partFor('Rename the heading "Notes" to "Tips".').scope.label, "the “Notes” section");
+    // A heading named for a new name is that heading's line, the name as given.
+    assert.deepEqual(partFor('Rename the heading "Notes" to "Tips".').scope, { kind: "heading", start: NOTE.indexOf("## Notes"), end: NOTE.indexOf("## Notes") + 8, label: "the heading “Notes”", title: "Tips" });
     assert.ok(partFor("Add a paragraph after the Plan section about a day trip to Sintra.").part.startsWith("## Plan"));
     assert.ok(partFor("Translate the Notes section to Spanish.").part.startsWith("## Notes"));
   });
@@ -116,8 +127,10 @@ describe("the part of the note an edit is about", () => {
   it("is the heading's own line for a title with sections under it", () => {
     const { scope, part } = partFor("Change the title to Trip to Porto");
     assert.equal(part, "# Trip to Lisbon");
-    assert.equal(scope.label, "the heading “Trip to Lisbon”");
+    assert.equal(scope.label, "the title");
     assert.equal(scope.kind, "heading");
+    assert.equal(scope.title, "Trip to Porto");
+    assert.equal(titleLine(scope, part), "# Trip to Porto");
     // Asked for the heading alone, and its marks put back when left out.
     assert.match(editMessages("Change the title to Trip to Porto", part, "", { heading: true })[0].content, /Return ONLY the new heading line/);
     assert.deepEqual(planEdit(part, "Trip to Porto", { note: NOTE, kind: "heading" }).hunks, [{ start: 10, end: 16, text: "Porto" }]);
@@ -159,7 +172,7 @@ describe("the changes that go into the note", () => {
   it("are the words that differ, for a typo", () => {
     const { text, applied } = edit(NOTE, "Fix the typo in the Plan section.", "## Plan\n\nWe arrive on Friday and stay for four nights. The hotel is near the river.");
     assert.equal(text, NOTE.replace("nigths", "nights"));
-    assert.deepEqual(applied.map((c) => [c.before, c.after]), [["nigths.", "nights."]]);
+    assert.deepEqual(applied.map((c) => [c.before, c.after]), [["nigths", "nights"]]);
   });
 
   it("are one line, for a heading with a new name", () => {
@@ -224,7 +237,7 @@ describe("an answer that cannot go in as it is", () => {
     const part = "## Log\n\nOne.\n\nTwo.\n\nThree.\n\nFour.";
     const cut = planEdit(part, "## Log\n\nOne!\n\nTwo.", { kind: "section", keepTail: true });
     assert.equal(cut.cut, true);
-    assert.deepEqual(cut.hunks.map((h) => h.text), ["One!"]);
+    assert.deepEqual(cut.hunks.map((h) => h.text), ["!"]);
     // Asked for less, the end goes.
     assert.equal(asksForLess("Shorten the Log section"), true);
     assert.equal(asksForLess("Fix the typo"), false);
@@ -266,7 +279,7 @@ describe("with someone else writing in the note meanwhile", () => {
 
 describe("Undo", () => {
   it("puts the note back exactly as it was", () => {
-    const { text, applied } = edit(NOTE, "Add a row to the table: Food, 150 EUR.", "## Budget\n\n| Item | Cost |\n| --- | --- |\n| Flights | 250 EUR |\n| Hotel | 480 EUR |\n| Food | 150 EUR |");
+    const { text, applied } = edit(NOTE, "Update the table: flights cost 250 EUR now, and add Food, 150 EUR.", "## Budget\n\n| Item | Cost |\n| --- | --- |\n| Flights | 250 EUR |\n| Hotel | 480 EUR |\n| Food | 150 EUR |");
     assert.equal(applied.length, 2);
     assert.notEqual(text, NOTE);
     assert.deepEqual(undoHunks(text, applied), { text: NOTE, missed: 0 });
@@ -287,9 +300,11 @@ describe("Undo", () => {
 });
 
 describe("what is said after", () => {
-  it("counts the places changed", () => {
-    assert.equal(editSummary(1, "the “Plan” section"), "Changed 1 place in the “Plan” section.");
-    assert.equal(editSummary(3, "the note"), "Changed 3 places in the note.");
+  it("counts the words changed, and places for marks alone", () => {
+    assert.equal(editSummary(1, "the “Plan” section", 1), "Changed 1 word in the “Plan” section.");
+    assert.equal(editSummary(3, "the note", 2), "Changed 3 words in the note.");
+    assert.equal(editSummary(0, "the note", 2), "Changed 2 places in the note.");
+    assert.equal(editSummary(0, "the note"), "Nothing in the note was changed.");
     assert.equal(cleanRewrite("## A\n\nold", "new"), "## A\n\nnew");
   });
 });
@@ -306,5 +321,217 @@ describe("what the model says around its part", () => {
   it("is not taken for the new heading", () => {
     const part = "# Trip to Lisbon";
     assert.equal(planEdit(part, "Here's the new heading:\n\n# Trip to Porto", { note: NOTE, kind: "heading" }).text, "# Trip to Porto");
+  });
+});
+
+// A note whose headings share no word with "change the title of doc": the
+// ask went to the whole note, and the 0.8B model gave back "ABC" alone, which
+// came up to be put in as one more line.
+const WATER = `# The Water Cycle
+
+Water moves between the sea, the air and the land all the time.
+
+## Evaporation
+
+The sun warms the surface of oceans, lakes and rivers. Some of the water turns into vapour and rises into the air. Plants also give off water through their leaves.
+
+## Changes in the cycle
+
+A warmer climate speeds the cycle up.
+
+## Key words
+
+- Evaporation
+- Condensation
+`;
+
+describe("the note's title, asked for by name", () => {
+  it("is the main heading's line, with the title given going in as it is, the rest untouched", () => {
+    const ask = 'change the title of doc to "ABC"';
+    assert.deepEqual(editScope(WATER, ask), { kind: "heading", start: 0, end: 17, label: "the title", title: "ABC" });
+    const { text, applied } = edit(WATER, ask, "ABC");
+    assert.equal(text, WATER.replace("# The Water Cycle", "# ABC"));
+    assert.equal(applied.length, 1);
+    // Said in other ways.
+    for (const [said, title] of [["rename this note to Porto plan.", "Porto plan"], ['Call this note "ABC"', "ABC"], ["the title should be ABC", "ABC"], ["change the name of the doc to ABC", "ABC"], ["Change the title to Trip to Porto", "Trip to Porto"], ["set the title: Rain and Snow", "Rain and Snow"]]) {
+      assert.equal(editScope(WATER, said).title, title, said);
+      assert.equal(editScope(WATER, said).label, "the title", said);
+    }
+    assert.equal(newTitleIn('change the title "Go to Rome" to "Go to Paris"'), "Go to Paris");
+  });
+
+  it("goes to the model when the ask says what the title should be like", () => {
+    for (const said of ["make the title shorter", "put an emoji in the title", "add an emoji to the title", "change the title to something catchier", "translate the title to Spanish", "set the title to today's date", "Change the title to be more catchy", "Make the title bold"]) {
+      const scope = editScope(WATER, said);
+      assert.equal(scope.label, "the title", said);
+      assert.equal(scope.title, undefined, said);
+    }
+  });
+
+  it("is not the title for what goes near it, other titles, or more than the title", () => {
+    assert.equal(asksAboutTitle("add a paragraph under the title"), false);
+    assert.equal(asksAboutTitle("add an emoji after the title"), true);
+    assert.equal(asksAboutTitle("make all section titles bold"), false);
+    assert.equal(asksAboutTitle("use title case for the headings"), false);
+    assert.equal(asksAboutTitle("give the table a title"), false);
+    assert.equal(asksAboutTitle("add a title to the table"), false);
+    assert.equal(asksAboutTitle("change the title to ABC and add a summary"), false);
+    assert.notEqual(editScope(WATER, "add a paragraph under the title").label, "the title");
+    // "the" and "change" are not the "Changes in the cycle" heading's.
+    assert.equal(editScope(WATER, "change the title to ABC and add a summary").kind, "note");
+  });
+
+  it("is a new heading on top of a note with none", () => {
+    const plain = "Water moves between the sea and the air.\n\nIt matters.\n";
+    const scope = editScope(plain, 'change the title of doc to "ABC"');
+    assert.deepEqual(scope, { kind: "title", start: 0, end: 0, label: "the title", title: "ABC" });
+    assert.equal(edit(plain, 'change the title of doc to "ABC"', "").text, "# ABC\n\n" + plain);
+    // Without a title given, the model writes one from the note.
+    const [system, user] = editMessages("add a title", "", "", { titleOf: plain });
+    assert.match(system.content, /Return ONLY the title/);
+    assert.ok(user.content.includes("Water moves"));
+    assert.deepEqual(planEdit("", "Title: The Water Cycle\n\nMore words.", { kind: "title" }).hunks, [{ start: 0, end: 0, text: "# Title: The Water Cycle\n\n" }]);
+    assert.deepEqual(planEdit("", "## Sea and Air", { kind: "title" }).hunks, [{ start: 0, end: 0, text: "# Sea and Air\n\n" }]);
+    // Under front matter.
+    assert.equal(editScope("---\ntags: a\n---\n\nText.\n", "rename this note to X").start, 17);
+  });
+
+  it("is another section's heading when the ask names that section", () => {
+    const scope = editScope(WATER, 'change the title of the Evaporation section to "Vapour"');
+    assert.equal(scope.label, "the heading “Evaporation”");
+    assert.equal(scope.title, "Vapour");
+    assert.equal(edit(WATER, 'change the title of the Evaporation section to "Vapour"', "").text, WATER.replace("## Evaporation", "## Vapour"));
+  });
+});
+
+describe("a small edit stays small", () => {
+  it("changes only the words that differ, though the model wrote a whole paragraph again", () => {
+    const ask = "Fix the spelling in the Evaporation section.";
+    const output = WATER.slice(WATER.indexOf("## Evaporation"), WATER.indexOf("\n\n## Changes")).replace("warms", "heats").replace("vapour", "vapor");
+    const { text, applied } = edit(WATER, ask, output);
+    assert.equal(text, WATER.replace("warms", "heats").replace("vapour", "vapor"));
+    assert.deepEqual(applied.map((c) => [c.before, c.after]), [["warms", "heats"], ["vapour", "vapor"]]);
+    assert.equal(appliedWords(applied), 2);
+  });
+
+  it("keeps all that was there for an ask to add, when the model gave back the addition alone", () => {
+    const ask = "put an emoji next to the evaporation part";
+    assert.equal(asksToAddOnly(ask), true);
+    const { text, applied } = edit(WATER, ask, "☁️");
+    assert.equal(text, WATER.replace("through their leaves.", "through their leaves. ☁️"));
+    assert.equal(appliedWords(applied), 1);
+    // Or when it left a paragraph out and added nothing.
+    const whole = edit(WATER, "add an emoji at the end of the first sentence", WATER.replace("Water moves between the sea, the air and the land all the time.\n\n", ""));
+    assert.equal(whole.text, WATER);
+    assert.equal(whole.applied.length, 0);
+    // And for the title.
+    assert.equal(edit(WATER, "add an emoji to the title", "💧").text, WATER.replace("# The Water Cycle", "# The Water Cycle 💧"));
+    assert.equal(edit(WATER, "put an emoji before the title", "💧").text, WATER.replace("# The Water Cycle", "# 💧 The Water Cycle"));
+  });
+
+  // What the 0.8B model gave back, asked for an emoji next to Evaporation.
+  it("puts an emoji where the model wrote it, and keeps the rest", () => {
+    const ask = "put an emoji next to the evaporation part";
+    const section = WATER.slice(WATER.indexOf("## Evaporation"), WATER.indexOf("\n\n## Condensation"));
+    // The heading without its marks, and nothing after it.
+    assert.equal(edit(WATER, ask, "☁️ Evaporation").text, WATER.replace("## Evaporation", "## ☁️ Evaporation"));
+    // The heading alone: the emoji goes after it, not into the paragraph.
+    assert.equal(edit(WATER, ask, "## Evaporation ☁️").text, WATER.replace("## Evaporation", "## Evaporation ☁️"));
+    // Two emojis in the paragraph, and the rest of it cut off.
+    const cut = section.replace("The sun", "☀️ The sun").replace("rivers. Some", "rivers. 🌬️ Some").slice(0, 140);
+    const two = edit(WATER, ask, cut);
+    assert.equal(two.text, WATER.replace("The sun", "☀️ The sun").replace("rivers. Some", "rivers. 🌬️ Some"));
+    assert.equal(appliedWords(two.applied), 2);
+    // Before a full stop, and in place of a word, which stays.
+    const first = "add an emoji at the end of the first sentence";
+    assert.equal(edit(WATER, first, WATER.replace("all the time.", "all the time 🌊.")).text, WATER.replace("all the time.", "all the time 🌊."));
+    assert.equal(edit(WATER, first, WATER.replace("the sea,", "the 🌊,")).text, WATER.replace("the sea,", "the sea 🌊,"));
+  });
+
+  it("puts in what was added and nothing the model wrote another way", () => {
+    const part = WATER.slice(WATER.indexOf("## Key words"), WATER.trimEnd().length);
+    const output = "## Key words\n\n- Evaporating\n- Condensation\n- Precipitation";
+    const { text } = edit(WATER, "Add precipitation to the key words list.", output);
+    assert.equal(text, WATER.replace(part, part + "\n- Precipitation"));
+    // An ask that also changes is not one only to add.
+    assert.equal(asksToAddOnly("Add a row and fix the typo"), false);
+    assert.equal(asksToAddOnly("Shorten it and add a line"), false);
+    assert.equal(asksToAddOnly("Put the list in order"), false);
+  });
+
+  // Each change found its place by the text before it in the note as it
+  // was, though the changes before it had gone in by then: an emoji after a
+  // changed word was left out, and Undo missed a change.
+  it("puts in every change after another, and Undo takes them all out", () => {
+    const cat = String.fromCodePoint(0x1F431);
+    for (const [note, output] of [
+      ["I like cats.\n\nMore text here.\n", `I love cats ${cat}.\n\nMore text here.\n`],
+      ["I like cats.\nMore here.\n", "I love cats\nMore here.\n"]
+    ]) {
+      const { text, applied, missed } = edit(note, "Change like to love.", output);
+      assert.equal(missed, 0);
+      assert.equal(text, output);
+      assert.equal(applied.length, 2);
+      assert.deepEqual(undoHunks(text, applied), { text: note, missed: 0 });
+    }
+  });
+
+  it("puts small changes where they go, a few hundred times over", () => {
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const words = "the water cycle moves water between land sea and sky rain falls from clouds sun heats the sea".split(" ");
+    const marks = ["\u{1F327}", "\u2600\uFE0F", "\u{1F44D}\u{1F3FD}", "\u{1F30A}", "!", ","];
+    const sentence = () => Array.from({ length: 4 + Math.floor(random() * 8) }, () => pick(words)).join(" ") + ".";
+    let edits = 0;
+    let missed = 0;
+    let wrong = 0;
+    let undone = 0;
+    for (let k = 0; k < 300; k++) {
+      const part = "# Notes\n\n" + Array.from({ length: 1 + Math.floor(random() * 4) }, () => sentence() + " " + sentence()).join("\n\n") + "\n";
+      // One word changed, and an emoji or a mark added just after it.
+      const said = part.split(" ");
+      const i = 3 + Math.floor(random() * (said.length - 4));
+      said[i] = pick(words) === said[i] ? said[i] + "s" : pick(words);
+      const j = Math.min(said.length - 1, i + 1 + Math.floor(random() * 2));
+      said[j] += " " + pick(marks);
+      const plan = planEdit(part, said.join(" "), { kind: "note", note: part });
+      if (plan.reject) continue;
+      edits++;
+      let text = part;
+      let shift = 0;
+      let gone = 0;
+      const applied = [];
+      for (const hunk of hunksFor(part, { start: 0, end: part.length }, plan.hunks)) {
+        const done = applyHunk(text, hunk, shift);
+        if (!done) {
+          gone++;
+          continue;
+        }
+        shift = done.start - hunk.at + hunk.after.length - hunk.before.length;
+        applied.push({ start: done.start, before: hunk.before, after: hunk.after, lead: hunk.lead });
+        text = done.text;
+      }
+      if (gone) missed++;
+      else if (text !== plan.text) wrong++;
+      const back = undoHunks(text, applied);
+      if (!gone && (back.missed || back.text !== part)) undone++;
+    }
+    assert.ok(edits > 250, `only ${edits} edits`);
+    assert.deepEqual({ missed, wrong, undone }, { missed: 0, wrong: 0, undone: 0 });
+  });
+
+  it("says how far along it is as a share of the part, never a count of words", () => {
+    assert.equal(editProgress("", "abcd"), "1%");
+    assert.equal(editProgress("ab", "abcd"), "50%");
+    assert.equal(editProgress("abcdefgh", "abcd"), "99%");
+    assert.equal(editProgress("ab", ""), "");
+    assert.equal(changedWords("vapour", "vapor"), 1);
+    assert.equal(changedWords("", " 💧"), 1);
+    assert.equal(changedWords(",", ""), 0);
+    assert.equal(changedWords("the hotel", "a new motel"), 3);
   });
 });

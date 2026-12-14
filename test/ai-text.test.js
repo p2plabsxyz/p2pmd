@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chooseMode, modeFor, READ_VERBS, CHANGE_WORDS, stripThink, countWords, writtenSoFar, failedText, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
+import { chooseMode, modeFor, READ_VERBS, CHANGE_WORDS, stripThink, countWords, failedText, deltaParts, errorText, needsSettings, withoutChatter, buildMessages, noteForQuestion, noteRoom, NOTE_ANSWER_TOKENS, NOTE_TOO_LONG } from "../ai-text.js";
 
 describe("what a prompt asks for", () => {
   it("writes a new note into an empty one", () => {
@@ -71,6 +71,17 @@ describe("what a prompt asks for", () => {
     // A question stays one, wherever it points.
     assert.equal(chooseMode("What is at the top of the note?", note), "question");
     assert.equal(chooseMode("Is the summary at the end of the note?", note), "question");
+  });
+
+  // "Call this note ABC" was answered in the panel, with Insert into note
+  // putting ABC in as one more line.
+  it("gives the note a title when one is given it, though name and title read", () => {
+    for (const prompt of ["call this note ABC", "Title it ABC", "set the title to ABC", "The title should be ABC", "Please name it Porto plan", 'change the title of doc to "ABC"']) {
+      assert.equal(chooseMode(prompt, note), "edit", prompt);
+    }
+    for (const prompt of ["name the people in this note", "Name the note's main topic", "What is the title?", "set a reminder"]) {
+      assert.equal(chooseMode(prompt, note), "question", prompt);
+    }
   });
 
   it("sent together, one change among asks makes the run a change", () => {
@@ -165,17 +176,14 @@ describe("an error from the model", () => {
 });
 
 // An edit goes into the note once all of it is written: a slow one showed
-// "Editing the note…" and nothing else for minutes.
+// "Editing the note…" and nothing else for minutes. Then it showed the words
+// written, and one emoji put in read as "Editing the note… 500 words": how
+// far it has come is a share of the part now (ai-edit.js editProgress).
 describe("an edit while it is written", () => {
-  it("says how much is written", () => {
-    assert.equal(writtenSoFar(""), "");
-    assert.equal(writtenSoFar("Water"), "1 word");
-    assert.equal(writtenSoFar("# Packing list\n\n- Water\n- Map"), "7 words");
-  });
-
   it("is what the Local AI status says while an edit is written, and gone once it goes in", async () => {
     const source = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
-    assert.match(source, /\} else if \(mode === "edit"\) \{[^}]*const now = writtenSoFar\(text\);\n\s+if \(now !== written\) \{\n\s+written = now;\n\s+current\.showWorking\(\);/);
+    assert.match(source, /\} else if \(mode === "edit"\) \{[^}]*const now = editProgress\(text, part\);\n\s+if \(now !== written\) \{\n\s+written = now;\n\s+current\.showWorking\(\);/);
+    assert.doesNotMatch(source, /writtenSoFar/);
     assert.match(source, /current\.status = `\$\{notice\}\$\{wait \|\| verb\}…\$\{!wait && written \? " " \+ written : ""\}/);
     assert.match(source, /verb = `Putting the changes in \$\{scope\.label\}`;\n\s+written = "";/);
     assert.match(source, /showError\(failedText\(message, mode\)\);/);
