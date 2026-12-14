@@ -3,6 +3,7 @@
 // the lines that differ go into the note (ai-edit.js).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import {
   editScope,
@@ -26,8 +27,10 @@ import {
   changedWords,
   appliedWords,
   editProgress,
-  MAX_HUNKS
+  MAX_HUNKS,
+  EDIT_PRESENCE_PENALTY
 } from "../ai-edit.js";
+import { modeFor } from "../ai-text.js";
 
 const NOTE = `# Trip to Lisbon
 
@@ -165,6 +168,32 @@ describe("what the model is asked", () => {
     assert.equal(editTokens(part), 742);
     assert.equal(editTokens(""), 700);
     assert.equal(editTokens("x".repeat(20_000)), 4096);
+  });
+});
+
+describe("what an edit runs with", () => {
+  // Qwen3.5's model card asks for a presence penalty of 1.5, which PeerSky
+  // puts in where a request names none. It pushed Qwen3.5 0.8B off the words
+  // it was to write again: it pasted today's date and the ask into notes.
+  it("is no presence penalty, whichever part of the note it is about", async () => {
+    assert.equal(EDIT_PRESENCE_PENALTY, 0);
+    const untitled = "Call the plumber today, it is urgent.\nThe kitchen tap has been leaking since Monday.\n";
+    const line = NOTE.indexOf("We arrive on Friday");
+    const asks = [
+      [untitled, "Add a title.", {}, "title"],
+      [NOTE, "Write the title in capital letters.", {}, "heading"],
+      [NOTE, "Fix the typo in the Plan section.", {}, "section"],
+      [NOTE, "Make it bold.", { selStart: line, selEnd: line + 19 }, "selection"],
+      [NOTE, "Add a cat emoji after the second sentence.", {}, "note"]
+    ];
+    for (const [note, ask, selection, kind] of asks) {
+      assert.equal(modeFor(ask, note), "edit", ask);
+      assert.equal(editScope(note, ask, selection).kind, kind, ask);
+    }
+    // Each goes with the one request ai-generator.js makes for an edit.
+    const generator = await readFile(new URL("../ai-generator.js", import.meta.url), "utf8");
+    const request = generator.slice(generator.indexOf("const args = { messages, temperature: 0.6"), generator.indexOf("await streamChat(args"));
+    assert.match(request, /\n\s+if \(mode === "edit"\) args\.presencePenalty = EDIT_PRESENCE_PENALTY;\n/);
   });
 });
 

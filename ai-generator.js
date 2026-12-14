@@ -26,7 +26,7 @@ import { stripThink, countWords, failedText, deltaParts, errorText, needsSetting
 import { isUntouchedTemplate } from "./templates.js";
 import { streamChat, whenSent, combinePrompts, waitStatus, sendsPrompt } from "./ai-run.js";
 import { createModelMenu, routeText, routeModel, memoryInUse, movedText } from "./model-menu.js";
-import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens, titleLine, asksToAddOnly, addsAtStart, editProgress, appliedWords } from "./ai-edit.js";
+import { editScope, editMessages, planEdit, hunksFor, placeHunk, undoHunks, editSummary, asksForLess, editTokens, titleLine, asksToAddOnly, addsAtStart, editProgress, appliedWords, EDIT_PRESENCE_PENALTY } from "./ai-edit.js";
 import { createJobStore, dropStoppedBefore, jobsKey, newJobId, stoppedText, holdJob, recoverFree } from "./ai-job.js";
 import { findLoop, LOOP_CHECK_CHARS, LOOP_STOPPED } from "./ai-loop.js";
 import { CONTEXT_ENTRIES, askDevices, devicesContext, dropRecordsBefore, memoryContext, newsContext, memoryRecord, memoryKey, readRecord, writeRecord, memoryNews } from "./ai-memory.js";
@@ -1267,6 +1267,7 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
         : buildMessages(mode, prompt, fitted ? fitted.text : source, memText, { format, parts: fitted?.cut === true, makeOver });
       if (!controller.signal.aborted) {
         const args = { messages, temperature: 0.6, maxTokens: partOnly ? editTokens(part) : fitted?.cut ? NOTE_ANSWER_TOKENS : 4096 };
+        if (mode === "edit") args.presencePenalty = EDIT_PRESENCE_PENALTY;
         if (current.model !== undefined) args.model = current.model;
         // The reasoning only says the model is at work: the note never gets it.
         await streamChat(args, controller.signal, (value) => {
