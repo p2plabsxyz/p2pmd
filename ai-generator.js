@@ -637,6 +637,32 @@ function freshSelection() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// This tab is behind another one (unified-preload.js marks it), or the
+// window is away: no frames are drawn, and timers wait a second or more. A
+// run goes on there all the same, without anything shown as it goes.
+function tabHidden() {
+  return document.hidden || document.documentElement.dataset.peerskyTab === "hidden";
+}
+
+// A draw at the next frame, or, behind another tab, where frames stop, in
+// a moment: a new note still goes into the note there as it is written, for
+// the others in its room. Gives back what stops it.
+function nextDraw(draw) {
+  let timer = 0;
+  const id = requestAnimationFrame(() => {
+    clearTimeout(timer);
+    draw();
+  });
+  timer = setTimeout(() => {
+    cancelAnimationFrame(id);
+    draw();
+  }, tabHidden() ? 250 : 1000);
+  return () => {
+    cancelAnimationFrame(id);
+    clearTimeout(timer);
+  };
+}
+
 // The editor scrolled to a place in the note, a third of the way down,
 // unless it is in sight already or the person is writing in the note.
 function revealInNote(offset) {
@@ -672,14 +698,15 @@ function applyAt(start, end, text) {
 // someone else changed meanwhile stays: a change whose place is gone is left
 // out and counted. Stop ends it between two changes. The note is brought to
 // the first change only, once: brought to each one, it jumped up and down
-// the note. A few seconds in all, however many changes.
+// the note. A few seconds in all, and none behind another tab, where each
+// pause took a second or more.
 async function applyEdit(current, hunks) {
   const applied = [];
   let missed = 0;
   let shift = 0;
   let shown = false;
   const pause = Math.max(40, Math.min(360, Math.round(1600 / Math.max(1, hunks.length))));
-  const wait = () => sleep(pause);
+  const wait = () => (tabHidden() ? null : sleep(pause));
   for (const hunk of hunks) {
     if (current.controller.signal.aborted || current.left || current.cleared) break;
     const place = markdownInput.readOnly ? null : placeHunk(markdownInput.value, hunk, hunk.at + shift);
@@ -687,7 +714,7 @@ async function applyEdit(current, hunks) {
       missed++;
       continue;
     }
-    if (!shown) revealInNote(place.start);
+    if (!shown && !tabHidden()) revealInNote(place.start);
     shown = true;
     setAiCursor(place.start);
     await wait();
@@ -1159,12 +1186,13 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
   const live = mode === "new";
   let inNote = live;
   let content = "";
-  let frame = 0;
+  // Stops the draw to come, while one is to come.
+  let cancelDraw = null;
   let scrollTop = 0;
   let shownPart = false;
   // Drawn at most once a frame.
   const draw = () => {
-    frame = 0;
+    cancelDraw = null;
     let text = stripThink(content);
     // What the model says to the person never goes into the note.
     if (mode === "new") text = withoutChatter(text, { final: false });
@@ -1287,18 +1315,17 @@ async function run(prompts, { source, undoTo, model, replaces = "", news = null 
             verb = "Thinking";
             current.showWorking();
           }
-          if (!frame) frame = requestAnimationFrame(draw);
+          if (!cancelDraw) cancelDraw = nextDraw(draw);
         }, { bridge: window._llmBridge, llm: window.llm });
       }
     }
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
+    cancelDraw?.();
     if (!controller.signal.aborted) draw();
   } catch (error) {
     failure = error;
   } finally {
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
+    cancelDraw?.();
+    cancelDraw = null;
   }
   // Kept as going while the page reloads: the next one takes it back.
   await untilPageStays();

@@ -154,8 +154,9 @@ describe("an edit", () => {
     assert.match(generator, /const live = mode === "new";/);
     assert.match(generator, /setAiCursor\(place\.start\);\n\s+await wait\(\);/);
     // Brought to the first change only: brought to each, the note jumped up
-    // and down.
-    assert.match(generator, /if \(!shown\) revealInNote\(place\.start\);\n\s+shown = true;/);
+    // and down. No pause behind another tab, where each took a second.
+    assert.match(generator, /if \(!shown && !tabHidden\(\)\) revealInNote\(place\.start\);\n\s+shown = true;/);
+    assert.match(generator, /const wait = \(\) => \(tabHidden\(\) \? null : sleep\(pause\)\);/);
     assert.match(generator, /applyAt\(now\.start, now\.end, hunk\.after\);/);
     const overlay = await readFile(new URL("../cursorOverlay.js", import.meta.url), "utf8");
     assert.match(overlay, /export function setAiCursor\(offset\)/);
@@ -167,6 +168,23 @@ describe("an edit", () => {
     assert.match(generator, /maxTokens: partOnly \? editTokens\(part\) : fitted\?\.cut \? NOTE_ANSWER_TOKENS : 4096/);
     // The recent chats do not go with an edit: a small model wrote them into the note.
     assert.match(generator, /const memText = \(scope \? "" : memory\?\.text \|\| ""\) \+ \(news \? newsContext\(news\) : ""\);/);
+  });
+});
+
+// Behind another tab no frames are drawn and a timer waits a second or more:
+// a run there showed nothing as it went, and its changes went in a second or
+// two apart.
+describe("a run behind another tab", () => {
+  it("goes on as it is written, and its changes go in without a pause", () => {
+    assert.match(generator, /function tabHidden\(\) \{\n\s+return document\.hidden \|\| document\.documentElement\.dataset\.peerskyTab === "hidden";/);
+    const next = generator.slice(generator.indexOf("function nextDraw("), generator.indexOf("function revealInNote("));
+    assert.match(next, /requestAnimationFrame\(/);
+    assert.match(next, /setTimeout\(\(\) => \{\n\s+cancelAnimationFrame\(id\);\n\s+draw\(\);\n\s+\}, tabHidden\(\) \? 250 : 1000\);/);
+    const running = generator.slice(generator.indexOf("async function run("), generator.indexOf("await untilPageStays();"));
+    assert.match(running, /if \(!cancelDraw\) cancelDraw = nextDraw\(draw\);/);
+    assert.doesNotMatch(running, /requestAnimationFrame/);
+    assert.match(generator, /const wait = \(\) => \(tabHidden\(\) \? null : sleep\(pause\)\);/);
+    assert.match(generator, /if \(!shown && !tabHidden\(\)\) revealInNote\(place\.start\);/);
   });
 });
 
