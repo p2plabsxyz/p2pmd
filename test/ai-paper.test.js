@@ -249,7 +249,7 @@ describe("the editor", () => {
     assert.match(generator, /const fresh = isUntouchedTemplate\(source\) && !prompts\.every\(isQuestion\);\n\s+const mode = modeFor\(prompts, fresh \? "" : source\);/);
     assert.match(generator, /const makeOver = scope\?\.kind === "note" && makesOver\(asks, source, mode\);/);
     assert.match(generator, /buildMessages\(mode, prompt, fitted \? fitted\.text : source, memText, \{ format, parts: fitted\?\.cut === true, makeOver \}\)/);
-    assert.match(generator, /if \(format === "paper" && mode !== "question" && scope\?\.kind !== "heading"\) \{\n(?:\s+\/\/.*\n)+\s+output = toPaper\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ whole: !scope \|\| makeOver, original: part, prompt \}\)\.trim\(\);/);
+    assert.match(generator, /if \(format === "paper" && mode !== "question" && !oneLine\) \{\n(?:\s+\/\/.*\n)+\s+output = toPaper\(scope \? withoutChatter\(output, \{ original: part \}\) : output, \{ whole: !scope \|\| makeOver, original: part, prompt \}\)\.trim\(\);/);
     assert.match(generator, /keepTail: !makeOver && !asksForLess\(prompt\)/);
     assert.match(generator, /else if \(record\.applied && hasPaperMark\(markdownInput\.value\) && \(fresh \|\| !hasPaperMark\(source\)\)\) document\.dispatchEvent\(new CustomEvent\("p2pmd:became-paper"\)\);/);
     const toolbar = await readFile(new URL("../toolbar.js", import.meta.url), "utf8");
